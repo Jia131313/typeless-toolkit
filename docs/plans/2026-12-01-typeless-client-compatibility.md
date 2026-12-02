@@ -71,3 +71,17 @@ Typeless 2.14.0（2.14.0.142）升级后，Toolkit 2.2.1 的客户端校验在�
 - 本轮验证限于独立补丁的 macOS 桌面行为。Windows 原生下载及 Typeless 真实远端数据仍待验证。未推送或创建 PR。
 
 补验真实失败路径：在线的 Toolkit v2.2.1 诊断显示本机 Typeless 2.14.0.142 客户端校验失败。用 `04d4daf` 源码、同一个实际安装的 Typeless，以及从正式 Toolkit 只读快速列表取得的三条无凭据账号记录运行隔离后端，未模拟校验函数或账号响应。三条记录均返回 `api_error`，凭据有效性、额度、个性化和词库数量均为未知。测试只监听本机端口，未启动后台任务或访问真实远端。原生 TXT 成功导出仍使用合成词条验收。
+
+## 本机安装验收
+
+把 `lib/typeless-api-security.js` 单文件替换进 `/Applications/Typeless 工具集.app/Contents/Resources/server/lib/`（该文件与 2.2.1 基线逐字节一致，此次只换这一处），用 `codesign --force --deep --sign -` 重新做 adhoc 签名，`codesign --verify` 通过后重启宿主。替换前备份原文件，验证不通过时可直接还原。
+
+重启后 `/api/env` 返回 `api_signature: {ok: true, app_version: mac_2.14.0, format: semantic-fallback}`，`GET /api/accounts` 三个账号都返回实时数据：
+
+| 账号 | 本周额度 | 凭据状态 | 词库数 |
+|---|---|---|---|
+| 账号一 | 40 / 2000 | ready | 10 |
+| 账号二 | 0 / 2000 | ready | 10 |
+| 账号三 | 0 / 2000 | ready | 10 |
+
+账号一从昨天的 0 变为 40，说明取到的是服务端实时值而不是缓存。安装版仍是 2.2.1，只带这一处修复，未包含本分支的降级改动。
