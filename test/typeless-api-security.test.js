@@ -149,6 +149,48 @@ function fakeRotated214Bundle(over = {}) {
   ].join('\n');
 }
 
+/**
+ * 模拟 Windows 2.14.0 的真实形态:混淆变量名带 `$` 前缀(如 `$lr` / `$h`)。
+ * 旧实现用 `\b` 做变量边界,`$` 是非单词字符,取值时变量名被截成 `lr` / `h`,
+ * HMAC 的「时间戳+':'+密钥」用法匹配不上,语义判定因此失败。
+ */
+function fakeRotatedWindowsBundle(over = {}) {
+  const SHIFT = 210;
+  const DIGITS = [1, 1, 1, 1, 1, 1, 1, 1];
+  const tail = [
+    API_HOST,
+    'https://www.typeless.com',
+    over.env || 'prod',
+    over.vn || FAKE_VN,
+    over.eu || FAKE_EU,
+    'desktop-main',
+    over.version || '2.14.0',
+    over.prefix || 'win_',
+  ];
+  const pool = tail.concat(DIGITS);
+  const TURNS = DIGITS.reduce((a, b) => a + b, 0);
+  const afterRotate = tail.map((_, i) => i + DIGITS.length);
+  const literal = '[' + pool.map(v => (typeof v === 'number' ? v : `'${v}'`)).join(',') + ']';
+  const idx = k => '0x' + (SHIFT + afterRotate[k]).toString(16);
+  const terms = DIGITS.map((_, i) => `parseInt(D(0x${(SHIFT + i).toString(16)}))/0x1`).join('+');
+  const filler = '/* ' + '.'.repeat(360) + ' */';
+  return [
+    `const D=_0x9a;`,
+    `(function(p,f){const a=D,b0=p();while(!![]){try{const s=${terms};if(s===f)break;else b0['push'](b0['shift']());}catch(e){b0['push'](b0['shift']());}}}(_0x1f,${TURNS}));`,
+    `function _0x1f(){const t=${literal};return t;}`,
+    `function _0x9a(i){const t=_0x1f();return t[i-0xd2];}`,
+    `const $lr=D(${idx(3)}),$h=D(${idx(4)}),$id=D(${idx(5)}),$env=D(${idx(2)}),$tag=$env!=='prod',$ks=D(${idx(6)}),$sr=D(${idx(7)});`,
+    filler,
+    `const $enc=($v,$k=$lr)=>_0x14b9ed['encrypt'](JSON['stringify']($v),$k)['toString']();`,
+    filler,
+    `const $sign=($ts)=>$ts+':'+$h;`,
+  ].join('\n');
+}
+
+function fakeRotatedWindowsAsar(over) {
+  return buildAsar({ '/dist/main/index.js': fakeRotatedWindowsBundle(over) });
+}
+
 function fakeRotated214Asar(over) {
   return buildAsar({ '/dist/main/index.js': fakeRotated214Bundle(over) });
 }
@@ -413,6 +455,16 @@ test('2.8.0 环境标识不是 prod 时拒绝返回密钥', () => {
 
 test('2.8.0 密钥形态不合法时拒绝返回', () => {
   assert.throws(() => extractSignatureKeys(fakeRotatedAsar({ vn: 'not-a-hex' })), /不合法|未能定位/);
+});
+
+// 回归:Windows 2.14.0 的混淆变量名带 `$` 前缀,旧的 `\b` 边界会截掉 `$`
+test('Windows 形态的 $ 前缀变量名仍能按用法区分 AES 与 HMAC', () => {
+  const keys = extractSignatureKeys(fakeRotatedWindowsAsar());
+  assert.equal(keys.aesPassphrase, FAKE_VN);
+  assert.equal(keys.hmacSecret, FAKE_EU);
+  assert.equal(keys.format, 'semantic-usage');
+  assert.equal(keys.appVersion, '2.14.0');
+  assert.equal(keys.platformPrefix, 'win_');
 });
 
 // 回归:2.14.0 在声明组中间插入 desktop-main,位置序列整体错位一位
