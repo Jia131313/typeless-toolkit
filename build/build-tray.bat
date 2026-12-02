@@ -29,7 +29,10 @@ if errorlevel 1 exit /b 1
 
 if not exist "%WV2_CORE%" (
   echo [2/4] Downloading Microsoft WebView2 SDK %WV2_VERSION%...
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $root='%WV2_DIR%'; $zip='.build\webview2.zip'; New-Item -ItemType Directory -Force -Path '.build' | Out-Null; Invoke-WebRequest -UseBasicParsing 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/%WV2_VERSION%/microsoft.web.webview2.%WV2_VERSION%.nupkg' -OutFile $zip; Expand-Archive -Force -LiteralPath $zip -DestinationPath $root; Remove-Item -LiteralPath $zip"
+  rem 不用 Expand-Archive -Force:它在 .NET Framework 上会调用不存在的三参数 ExtractToDirectory 重载。
+  rem 先清掉目标目录,再用 ZipFile.ExtractToDirectory 的稳定重载解压。
+  if exist "%WV2_DIR%" rmdir /S /Q "%WV2_DIR%"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $root='%WV2_DIR%'; $zip='.build\webview2.zip'; New-Item -ItemType Directory -Force -Path '.build' | Out-Null; Invoke-WebRequest -UseBasicParsing 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/%WV2_VERSION%/microsoft.web.webview2.%WV2_VERSION%.nupkg' -OutFile $zip; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory((Get-Item -LiteralPath $zip).FullName, $root); Remove-Item -LiteralPath $zip"
   if errorlevel 1 exit /b 1
 )
 
