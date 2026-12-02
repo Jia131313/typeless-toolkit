@@ -1135,6 +1135,32 @@ const server = http.createServer(async (req, res) => {
           { length: Math.min(ACCOUNT_STATUS_CONCURRENCY, accs.length) },
           () => worker()
         ));
+        // 实时拉到最新角色（如隔离浏览器新注册号的 pro_trial 或到期转回 free）后，
+        // 静默合并回写本地 accounts.json，保证下次 ?quick=1 首屏快载直接显示准确套餐。
+        const roleUpdates = new Map();
+        for (let i = 0; i < accs.length; i++) {
+          const liveRoles = live[i]?.user_info?.roles;
+          if (!Array.isArray(liveRoles) || !liveRoles.length) continue;
+          const nextRole = liveRoles.map(r => r && r.name).filter(Boolean).join(',');
+          if (nextRole && accs[i].role !== nextRole) {
+            accs[i].role = nextRole;
+            roleUpdates.set(accs[i].user_id, nextRole);
+          }
+        }
+        if (roleUpdates.size) {
+          try {
+            const fresh = readAccounts();
+            let dirty = false;
+            for (const item of fresh) {
+              const next = roleUpdates.get(item.user_id);
+              if (next && item.role !== next) {
+                item.role = next;
+                dirty = true;
+              }
+            }
+            if (dirty) writeAccounts(fresh);
+          } catch (e) {}
+        }
       }
       const data = accs.map((a, i) => {
         const snap = inspectSnapshot(a.user_id);
