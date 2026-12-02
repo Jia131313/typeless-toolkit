@@ -106,11 +106,13 @@ test('quota HTTP settings and guarded switches respect client availability; loca
   assert.equal(sync.sync_status.state, 'unavailable');
   assert.deepEqual(sync.summary, { master_count: 1 });
   assert.equal(dictionaryQueries, 0);
-  // 客户端校验不可用时不再整条拦掉重置入口:额度选号跳过,照旧重置并停在登录页
+  // 客户端校验不可用时不再整条拦掉重置入口:额度选号跳过,照旧重置并停在登录页。
+  // 结果必须与「查过、确实没有合格候选」区分,否则用户会以为额度已经查过了。
   const resetAndSignIn = await call('/api/reset-device-and-sign-in', {});
   assert.equal(resetAndSignIn.code, 200);
   assert.equal(resetAndSignIn.body.data.signed_in, false);
-  assert.equal(resetAndSignIn.body.data.reason, 'no-eligible-account');
+  assert.equal(resetAndSignIn.body.data.reason, 'quota-unavailable');
+  assert.match(resetAndSignIn.body.msg, /暂不支持读取额度/);
   assert.equal(resets, 1);
 
   assert.equal((await call('/api/accounts/a/switch', {})).code, 200, 'manual switch uses local snapshots');

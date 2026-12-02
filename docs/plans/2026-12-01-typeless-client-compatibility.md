@@ -85,3 +85,15 @@ Typeless 2.14.0（2.14.0.142）升级后，Toolkit 2.2.1 的客户端校验在�
 | 账号三 | 0 / 2000 | ready | 10 |
 
 账号一从昨天的 0 变为 40，说明取到的是服务端实时值而不是缓存。安装版仍是 2.2.1，只带这一处修复，未包含本分支的降级改动。
+
+## 复审修复（2026-12-02）
+
+外部复审发现降级路径没有覆盖「服务端拒绝客户端 → 标记凭据失效 → 批量清理」这条链路，按 5 条意见修复：
+
+1. **失效判定分类**。凭据刷新失败改为四类：`client_unavailable`（20006 / This client is not supported）、`network_error`（超时、连接失败等可重试错误）、`expired`（确认过期或被撤销）、`refresh_error`（未知）。只有 `expired` 会让账号进入「选择失效」与「清除失效账号」候选，且只有它把 `token_valid` 置为 false；其余状态置为未知。额度模块不再丢弃客户端拒绝分类。
+2. **已保存套餐优先显示**。徽章在 `api_error` 分支之前先读取身份匹配的 `saved_role`，实时套餐缺失时显示「已保存：<档位>」；没有可核对身份时才显示「套餐读取失败」。
+3. **加词/删词错误可见**。失败时展示后端返回的原因，`TYPELESS_CLIENT_UNAVAILABLE` 映射到本地化文案，不再只显示「失败」。
+4. **重置结果区分口径**。客户端不可用时返回 `reason=quota-unavailable` 与「未执行额度选号」的提示，与「已检查、没有合格候选」分开。
+5. **降级原因的本地化**。`live._err` 不再直接进界面，改用 `liveErrorText()` / `apiFailureText()` 按 `client_unavailable` 走 i18n；英文界面不再出现中文降级原因。
+
+新增 `test/credential-state-classification.test.js`（5 项分类用例）与 `test/manager-account-badges.test.js`（4 项徽章、清理候选与本地化用例），并更新受影响的批量清理与 HTTP 用例。Node.js 22 / 26 各 **301 项，通过 297、失败 0、跳过 4**。

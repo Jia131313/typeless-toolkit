@@ -184,6 +184,8 @@ test('renders account actions from current-account, snapshot, and cloud-only sta
     extractFunction('nfmt'),
     extractFunction('uiIcon'),
     extractFunction('sortAccounts'),
+    extractFunction('liveErrorText'),
+    extractFunction('accountRoleBadge'),
     extractFunction('render'),
   ].join('\n'), context);
   context.render();
@@ -243,6 +245,8 @@ test('escapes quoted account names and emails in card text and title attributes'
     extractFunction('nfmt'),
     extractFunction('uiIcon'),
     extractFunction('sortAccounts'),
+    extractFunction('liveErrorText'),
+    extractFunction('accountRoleBadge'),
     extractFunction('render'),
   ].join('\n'), context);
 

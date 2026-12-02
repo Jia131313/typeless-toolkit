@@ -1470,8 +1470,18 @@ async function loadAccounts(){
   if(r.status!=='OK'){ g.innerHTML='<div class="empty">'+esc(r.msg||i18nText("ui.f6b7a41e5600","加载失败"))+'</div>'; return; }
   applyAccounts(r);
 }
+// 客户端被服务端拒绝或网络失败不是账号失效:只有确认过期/撤销才允许进入批量清理候选
 function accountIsBroken(account){
-  return ['expired','refresh_error'].includes(account?.live?.credential_state);
+  return account?.live?.credential_state==='expired';
+}
+function liveErrorText(live){
+  if(live?.client_unavailable) return i18nText('ui.a10100000010','Toolkit 暂时无法通过 Typeless 客户端校验。额度、套餐、个性化和账号词库暂不可查，仍可手动切换有本机快照的账号。');
+  return live?._err||'';
+}
+function apiFailureText(result){
+  const code=result?.error_code||result?.code;
+  if(code==='TYPELESS_CLIENT_UNAVAILABLE') return i18nText('ui.a10100000010','Toolkit 暂时无法通过 Typeless 客户端校验。额度、套餐、个性化和账号词库暂不可查，仍可手动切换有本机快照的账号。');
+  return result?.msg||i18nText("ui.3e3c8068bb0e","失败");
 }
 function accountPickLabel(account){
   return account?.email || account?.nickname || account?.user_id || '';
@@ -1552,34 +1562,39 @@ function sortAccounts(list){
   else if(s==='dict') arr.sort((a,b)=>(b.live?.dict_count||0)-(a.live?.dict_count||0));
   return arr;
 }
+// 徽章只依赖 i18nText,提到顶层便于单测覆盖「已保存套餐」等分支
+function accountRoleBadge(live,savedRole){
+  const broken=['expired','refresh_error'].includes(live.credential_state);
+  if(live.loading) return {label:i18nText("ui.b21b631cd5c1","读取中"),className:'mut',title:''};
+  if(live.token_valid===false && !broken) return {label:i18nText("ui.47daa24eec17","失效"),className:'invalid',title:liveErrorText(live)};
+  const roles=Array.isArray(live.user_info?.roles)?live.user_info.roles:[];
+  if(!roles.length){
+    // 身份匹配的本地快照角色可以先顶上:读不到实时套餐时也要如实显示已保存的那一档
+    const saved=savedRole==='free'?i18nText("ui.a5a2443c8da2","免费版"):savedRole==='pro_trial'?i18nText("ui.1e8ab3e39460","Pro 试用"):savedRole==='pro'?'Pro':savedRole;
+    if(saved) return {label:i18nText("ui.6f6311c23c31","已保存：")+saved,className:'mut',title:i18nText("ui.e2fbf10106b1","本机旧记录，尚未从 Typeless 服务端确认")};
+    if(['api_error','client_unavailable','network_error','refresh_error'].includes(live.credential_state)) return {label:i18nText("ui.b1f5e37aebf4","套餐读取失败"),className:'warn',title:liveErrorText(live)};
+    return {label:i18nText("ui.8e725ad94921","套餐未返回"),className:'mut',title:''};
+  }
+  const labels=roles.map(role=>{
+    const name=String(role?.name||'');
+    if(name==='free') return i18nText("ui.a5a2443c8da2","免费版");
+    if(name==='pro_trial') return i18nText("ui.1e8ab3e39460","Pro 试用");
+    if(name==='pro') return 'Pro';
+    return name;
+  }).filter(Boolean);
+  const expiry=roles.find(role=>role?.name==='pro_trial'&&role.exp_time)?.exp_time;
+  const end=expiry?new Date(expiry):null;
+  const title=end&&!Number.isNaN(end.getTime())?i18nText("ui.00904398582a","Pro 试用到期：")+end.toLocaleString():'';
+  return {label:labels.join(' / ')||i18nText("ui.8e725ad94921","套餐未返回"),className:roles.some(role=>role?.name==='pro_trial'||role?.name==='pro')?'pro':roles.some(role=>role?.name==='free')?'free':'',title};
+}
+
 function render(){
   if (typeof SELECTED !== 'undefined') {
     for (const id of [...SELECTED]) {
       if (!ACCOUNTS.some(account => account.user_id === id)) SELECTED.delete(id);
     }
   }
-  function accountRoleBadge(live,savedRole){
-    const broken=['expired','refresh_error'].includes(live.credential_state);
-    if(live.loading) return {label:i18nText("ui.b21b631cd5c1","读取中"),className:'mut',title:''};
-    if(live.token_valid===false && !broken) return {label:i18nText("ui.47daa24eec17","失效"),className:'invalid',title:live._err||''};
-    const roles=Array.isArray(live.user_info?.roles)?live.user_info.roles:[];
-    if(!roles.length){
-      if(live.credential_state==='api_error') return {label:i18nText("ui.b1f5e37aebf4","套餐读取失败"),className:'warn',title:live._err||''};
-      const saved=savedRole==='free'?i18nText("ui.a5a2443c8da2","免费版"):savedRole==='pro_trial'?i18nText("ui.1e8ab3e39460","Pro 试用"):savedRole==='pro'?'Pro':savedRole;
-      return saved?{label:i18nText("ui.6f6311c23c31","已保存：")+saved,className:'mut',title:i18nText("ui.e2fbf10106b1","本机旧记录，尚未从 Typeless 服务端确认")}:{label:i18nText("ui.8e725ad94921","套餐未返回"),className:'mut',title:''};
-    }
-    const labels=roles.map(role=>{
-      const name=String(role?.name||'');
-      if(name==='free') return i18nText("ui.a5a2443c8da2","免费版");
-      if(name==='pro_trial') return i18nText("ui.1e8ab3e39460","Pro 试用");
-      if(name==='pro') return 'Pro';
-      return name;
-    }).filter(Boolean);
-    const expiry=roles.find(role=>role?.name==='pro_trial'&&role.exp_time)?.exp_time;
-    const end=expiry?new Date(expiry):null;
-    const title=end&&!Number.isNaN(end.getTime())?i18nText("ui.00904398582a","Pro 试用到期：")+end.toLocaleString():'';
-    return {label:labels.join(' / ')||i18nText("ui.8e725ad94921","套餐未返回"),className:roles.some(role=>role?.name==='pro_trial'||role?.name==='pro')?'pro':roles.some(role=>role?.name==='free')?'free':'',title};
-  }
+
   const g=document.getElementById('grid');
   if(!ACCOUNTS.length){ renderedAccountIds=[]; g.innerHTML=i18nText("ui.8024bc85fe83","<div class=\"empty\"><div class=\"big\">👤</div>还没有账号。<br>先在 Typeless 登录你的账号，然后在这里收录。<br><button class=\"btn primary\" style=\"margin:16px auto 0\" onclick=\"addAccount()\">＋ 添加当前账号</button></div>"); if(typeof updateBatchBar==='function') updateBatchBar(); return; }
   const q=(document.getElementById('q').value||'').trim().toLowerCase();
@@ -1592,8 +1607,8 @@ function render(){
     const ok=Number.isFinite(u.week_word_usage_value)&&u.week_word_usage_value>=0&&Number.isFinite(u.week_word_usage_limit)&&u.week_word_usage_limit>0;
     const used=ok?u.week_word_usage_value:0, lim=ok?u.week_word_usage_limit:0;
     const p=pct(used,lim), pcls=p>85?'err':p>65?'warn':'';
-    const serviceError=live.credential_state==='api_error';
-    const valid=live.token_valid!==false && !['expired','refresh_error'].includes(live.credential_state);
+    const serviceError=['api_error','client_unavailable','network_error','refresh_error'].includes(live.credential_state);
+    const valid=live.token_valid!==false && live.credential_state!=='expired';
     // 凭据失效(服务端已撤销本地 refresh token)但账号本身仍可用:切号链路不写回凭据,
     // 所以「切换成功」与「卡片标红」会同时出现(issue #57)。这里单独给出自愈入口。
     const credentialBroken=['expired','refresh_error'].includes(live.credential_state);
@@ -1607,8 +1622,8 @@ function render(){
     // 徽章分层:当前登录态 与 凭据可用性 分开表达,不再用一句「失效」盖住两种含义
     const credentialBadge = credentialBroken
       ? (isCurrent
-        ? {label:i18nText("ui.28bf116951e2","使用中 · 凭据需重新收录"),className:'warn',title:live._err||''}
-        : {label:i18nText("ui.7a3f7f6ecc83","凭据需重新收录"),className:'warn',title:live._err||''})
+        ? {label:i18nText("ui.28bf116951e2","使用中 · 凭据需重新收录"),className:'warn',title:liveErrorText(live)}
+        : {label:i18nText("ui.7a3f7f6ecc83","凭据需重新收录"),className:'warn',title:liveErrorText(live)})
       : null;
     const ini=(a.nickname||a.email||'?').trim().charAt(0).toUpperCase();
     const cloudOnly=!!a.cloud_only && !a.has_snapshot;
@@ -1618,7 +1633,7 @@ function render(){
       + (credentialBadge ? `<span class="badge ${credentialBadge.className}" title="${esc(credentialBadge.title)}">${esc(credentialBadge.label)}</span>` : '');
     const picked=typeof SELECTED!=='undefined' && SELECTED.has(a.user_id);
     const selectedClass=[a.user_id===CUR_ID?'active':'',picked?'selected':''].filter(Boolean).join(' ');
-    const card=i18nText("ui.71d1cc58a024","<div class=\"card {p0} {p1}\" onclick=\"openDetail('{p2}')\">\n      <div class=\"chead\">\n        <div class=\"avatar\">{p3}</div>\n        <div class=\"who\"><div class=\"account-title\"><div class=\"nick\" title=\"{p4}\">{p5}</div>{p6}</div>{p7}\n          <div class=\"account-badges\">{p26}</div>\n        </div>\n      </div>\n      <div class=\"quota\">\n        <div class=\"qtop\"><span>本周额度</span><b>{p11}</b></div>\n        <div class=\"quota-meter\"><div class=\"bar {p12}\"><i style=\"width:{p13}%\"></i></div><span class=\"quota-percent\">{p14}</span></div>\n        {p15}\n      </div>\n      <div class=\"mini\">\n        <div class=\"m\"><div class=\"k\">词库</div><div class=\"v\">{p16}</div></div>\n        <div class=\"m\"><div class=\"k\">个性化</div><div class=\"v\">{p17}</div></div>\n        <div class=\"m\"><div class=\"k\">登录有效期</div><div class=\"v {p18}\">{p19}</div></div>\n      </div>\n      <div class=\"cfoot\">\n        <span class=\"snap {p20}\" title=\"{p21}\"><span class=\"d\"></span>{p22}</span>\n        <div class=\"acts\">\n          <button class=\"btn small\" onclick=\"event.stopPropagation();openDetail('{p23}')\">{p24}详情</button>\n          {p25}\n        </div>\n      </div>\n    </div>",[selectedClass,valid?'':'invalid',a.user_id,esc(ini),esc(a.nickname||a.email||a.user_id),esc(a.nickname||a.email||a.user_id),a.user_id===CUR_ID?i18nText("ui.a24c68ed3038","<span class=\"badge current\">当前账号</span>"):'',a.nickname&&a.nickname!==a.email?`<div class="email" title="${esc(a.email||a.user_id)}">${esc(a.email||a.user_id)}</div>`:'',roleBadge.className,esc(roleBadge.title),esc(roleBadge.label),live.loading?i18nText("ui.f950213ab758","读取中…"):(ok?nfmt(used)+' / '+nfmt(lim):i18nText("ui.b33315080b04","额度未知")),pcls,p,ok?p+'%':'—',live._err?`<div class="settings-note" style="margin-top:8px;color:var(--${serviceError?'warn':'err'})">${esc(live._err)}</div>`:'',live.loading?'…':(live.dict_count??'—'),live.loading?'…':(Number.isFinite(live.personal?.total_learning_ratio)?Math.round(live.personal.total_learning_ratio*100)+'%':'—'),daysCls,daysTxt,a.snapshot_mismatch?'':(a.has_snapshot&&a.snapshot_ok!==false?'has':''),a.snapshot_mismatch?esc(i18nText("ui.32ed63581820","串号: 内容是 ")+(a.snapshot_email||a.snapshot_user_id||'')) : '',cloudOnly?i18nText("ui.9d15bf538ac4","云端待启用"):(a.snapshot_mismatch?i18nText("ui.ac180ec8fe52","快照串号"):(a.has_snapshot?i18nText("ui.a72a5c6c4397","快照已存"):i18nText("ui.6f7ac64334cd","未存快照"))),a.user_id,uiIcon('details'),cloudOnly
+    const card=i18nText("ui.71d1cc58a024","<div class=\"card {p0} {p1}\" onclick=\"openDetail('{p2}')\">\n      <div class=\"chead\">\n        <div class=\"avatar\">{p3}</div>\n        <div class=\"who\"><div class=\"account-title\"><div class=\"nick\" title=\"{p4}\">{p5}</div>{p6}</div>{p7}\n          <div class=\"account-badges\">{p26}</div>\n        </div>\n      </div>\n      <div class=\"quota\">\n        <div class=\"qtop\"><span>本周额度</span><b>{p11}</b></div>\n        <div class=\"quota-meter\"><div class=\"bar {p12}\"><i style=\"width:{p13}%\"></i></div><span class=\"quota-percent\">{p14}</span></div>\n        {p15}\n      </div>\n      <div class=\"mini\">\n        <div class=\"m\"><div class=\"k\">词库</div><div class=\"v\">{p16}</div></div>\n        <div class=\"m\"><div class=\"k\">个性化</div><div class=\"v\">{p17}</div></div>\n        <div class=\"m\"><div class=\"k\">登录有效期</div><div class=\"v {p18}\">{p19}</div></div>\n      </div>\n      <div class=\"cfoot\">\n        <span class=\"snap {p20}\" title=\"{p21}\"><span class=\"d\"></span>{p22}</span>\n        <div class=\"acts\">\n          <button class=\"btn small\" onclick=\"event.stopPropagation();openDetail('{p23}')\">{p24}详情</button>\n          {p25}\n        </div>\n      </div>\n    </div>",[selectedClass,valid?'':'invalid',a.user_id,esc(ini),esc(a.nickname||a.email||a.user_id),esc(a.nickname||a.email||a.user_id),a.user_id===CUR_ID?i18nText("ui.a24c68ed3038","<span class=\"badge current\">当前账号</span>"):'',a.nickname&&a.nickname!==a.email?`<div class="email" title="${esc(a.email||a.user_id)}">${esc(a.email||a.user_id)}</div>`:'',roleBadge.className,esc(roleBadge.title),esc(roleBadge.label),live.loading?i18nText("ui.f950213ab758","读取中…"):(ok?nfmt(used)+' / '+nfmt(lim):i18nText("ui.b33315080b04","额度未知")),pcls,p,ok?p+'%':'—',liveErrorText(live)?`<div class="settings-note" style="margin-top:8px;color:var(--${serviceError?'warn':'err'})">${esc(liveErrorText(live))}</div>`:'',live.loading?'…':(live.dict_count??'—'),live.loading?'…':(Number.isFinite(live.personal?.total_learning_ratio)?Math.round(live.personal.total_learning_ratio*100)+'%':'—'),daysCls,daysTxt,a.snapshot_mismatch?'':(a.has_snapshot&&a.snapshot_ok!==false?'has':''),a.snapshot_mismatch?esc(i18nText("ui.32ed63581820","串号: 内容是 ")+(a.snapshot_email||a.snapshot_user_id||'')) : '',cloudOnly?i18nText("ui.9d15bf538ac4","云端待启用"):(a.snapshot_mismatch?i18nText("ui.ac180ec8fe52","快照串号"):(a.has_snapshot?i18nText("ui.a72a5c6c4397","快照已存"):i18nText("ui.6f7ac64334cd","未存快照"))),a.user_id,uiIcon('details'),cloudOnly
             ? i18nText("ui.96d3cd7e317e","<button class=\"btn small primary\" onclick=\"event.stopPropagation();activateAccount('{p0}')\">在此设备启用</button>",[a.user_id])
             : `${credentialBroken?`<button class="btn small" onclick="event.stopPropagation();recaptureCredential('${a.user_id}')">${uiIcon('switch')}${i18nText("ui.da8bc9ddf11f","重新收录凭据")}</button>`:''}<button class="btn small switch-btn ${a.user_id===CUR_ID?'current-action':''}" onclick="event.stopPropagation();switchTo('${a.user_id}')" ${a.has_snapshot&&a.snapshot_ok!==false?'':'disabled'}>${uiIcon('switch')}${a.user_id===CUR_ID?i18nText("ui.aba0af2679a2","重新切换"):i18nText("ui.2f116b7d1c18","切换")}</button>`,badges]);
     const check=`<label class="card-check" onclick="event.stopPropagation()"><input type="checkbox" aria-label="${esc(i18nText("ui.0cc95c81a49b","选择这个账号"))}" ${picked?'checked':''} onchange="toggleAccountSelect('${a.user_id}', this.checked)"></label>`;
@@ -1692,7 +1707,7 @@ async function addWord(){
       refreshDict();
     }
     refreshDictionarySyncStatus();
-  }else toast(i18nText("ui.3e3c8068bb0e","失败"),'err');
+  }else toast(apiFailureText(r),'err');
 }
 async function delWord(term){
   const account=curDetail;
@@ -1705,7 +1720,7 @@ async function delWord(term){
       else { curWords=curWords.filter(w=>w.term!==term); renderDict(); }
     }
     refreshDictionarySyncStatus();
-  }else toast(i18nText("ui.3e3c8068bb0e","失败"),'err');
+  }else toast(apiFailureText(r),'err');
 }
 async function exportDict(){
   if(!curDetail) return;

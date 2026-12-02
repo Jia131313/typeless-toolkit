@@ -51,12 +51,14 @@ test('首页可以多选，并单独清除凭据失效的账号', () => {
   assert.match(html, /appearance:none/);
 });
 
-test('失效只认过期和刷新失败，读取中的账号不算', () => {
+test('失效只认确认过期的凭据，客户端和网络问题不算', () => {
   const context = vm.createContext(localizedContext({}));
   vm.runInContext(extractFunction('accountIsBroken'), context);
-  assert.equal(context.accountIsBroken({ live: { credential_state: 'refresh_error' } }), true);
   assert.equal(context.accountIsBroken({ live: { credential_state: 'expired' } }), true);
-  assert.equal(context.accountIsBroken({ live: { credential_state: 'ready', loading: true } }), false);
-  assert.equal(context.accountIsBroken({ live: { credential_state: 'api_error', token_valid: false } }), false);
+  // 服务端拒绝客户端、可重试网络失败、未知刷新失败都不能进入「清除失效账号」候选
+  for (const state of ['client_unavailable', 'network_error', 'refresh_error', 'api_error', 'ready']) {
+    assert.equal(context.accountIsBroken({ live: { credential_state: state } }), false, state);
+  }
+  assert.equal(context.accountIsBroken({ live: { credential_state: 'expired', loading: true } }), true);
   assert.equal(context.accountIsBroken({}), false);
 });

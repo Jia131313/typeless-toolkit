@@ -877,10 +877,17 @@ let accountSwitchInFlight = false;
 async function resetDeviceAndSignIn() {
   // 先选号:此时 Typeless 还在运行,额度查询与快照都可用
   let picked = null;
+  let quotaUnavailable = false;
   try { picked = await quotaMonitor.selectBestAccount(null); }
   catch (e) {
-    // 客户端校验不可用时额度不可查,按「没有合格账号」处理:照旧重置并停在登录页
+    // 客户端校验不可用时额度不可查:照旧重置并停在登录页,但结果要和「查过、确实没有」区分
+    quotaUnavailable = e.code === 'TYPELESS_CLIENT_UNAVAILABLE';
     log('[reset] 选号失败:', e.message);
+  }
+
+  if (quotaUnavailable) {
+    await resetDevice();
+    return { signed_in: false, reason: 'quota-unavailable' };
   }
 
   if (!picked || picked.__none) {
@@ -1259,7 +1266,9 @@ const server = http.createServer(async (req, res) => {
           data: outcome,
           msg: outcome.signed_in
             ? `设备标识已重置，并已自动登录「${outcome.name}」（剩余 ${outcome.remaining} 字）`
-            : '设备标识已重置；按当前额度规则没有符合条件的账号，已停在登录页',
+            : outcome.reason === 'quota-unavailable'
+              ? '设备标识已重置；当前 Typeless 版本暂不支持读取额度，未执行额度选号，已停在登录页'
+              : '设备标识已重置；按当前额度规则没有符合条件的账号，已停在登录页',
         });
       } catch (error) {
         return send(res, 500, { status: 'FAIL', msg: '重置设备后自动登录失败：' + (error.message || error) });
