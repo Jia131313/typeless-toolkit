@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const crypto = require('crypto');
 const {
   API_HOST,
@@ -426,7 +428,7 @@ test('缺少 userId 或密钥时拒绝构造', () => {
 test('本机真实 app.asar 可还原出可用密钥', t => {
   const asarPath = process.env.TYPELESS_ASAR_FOR_TEST;
   if (!asarPath || !fs.existsSync(asarPath)) return t.skip('未设置 TYPELESS_ASAR_FOR_TEST');
-  const keys = extractSignatureKeys(fs.readFileSync(asarPath));
+  const keys = extractSignatureKeys(asarPath);
   assert.match(keys.aesPassphrase, /^[0-9a-f]{32,128}$/);
   assert.match(keys.hmacSecret, /^[0-9a-f]{32,128}$/);
   assert.equal(keys.xEnv, 'prod');
@@ -513,4 +515,20 @@ test('2.8.3 声明位于旋转池之后时仍能按语义区分密钥', () => {
   assert.equal(keys.platformPrefix, 'win_');
   assert.equal(keys.xEnv, 'prod');
   assert.equal(keys.format, 'semantic-usage');
+});
+
+test('支持直接传入 app.asar 文件路径按偏移切片读取并还原密钥', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'toolkit-asar-slice-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const asarPath = path.join(dir, 'app.asar');
+  fs.writeFileSync(asarPath, fakeRotatedAsar({ prefix: 'mac_' }));
+
+  const entry = readAsarEntry(asarPath, '/dist/main/index.js');
+  assert.ok(Buffer.isBuffer(entry) && entry.length > 0);
+  const keys = extractSignatureKeys(asarPath);
+  assert.equal(keys.aesPassphrase, FAKE_VN);
+  assert.equal(keys.hmacSecret, FAKE_EU);
+  assert.equal(keys.platformPrefix, 'mac_');
+  assert.equal(keys.appVersion, '2.8.0');
+  assert.equal(keys.xEnv, 'prod');
 });
