@@ -1132,7 +1132,7 @@ const server = http.createServer(async (req, res) => {
         const worker = async () => {
           while (cursor < accs.length) {
             const i = cursor++;
-            live[i] = await liveStatus(accs[i]).catch(e => ({ token_valid: false, _err: e.message }));
+            live[i] = await liveStatus(accs[i]).catch(e => ({ token_valid: null, _err: e.message }));
           }
         };
         await Promise.all(Array.from(

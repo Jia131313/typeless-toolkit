@@ -1059,7 +1059,10 @@ function renderQuotaMonitor(state){
   syncQuotaSilentHint();
   renderQuotaOrder();
   document.getElementById('quotaCheckBtn').disabled=!state.config.enabled||state.state==='checking';
-  document.getElementById('quotaMonitorStatus').textContent=state.message+(state.checked_at?i18nText("ui.fb091f0a05dd"," · 最近成功查询 ")+new Date(state.checked_at).toLocaleTimeString():'');
+  const monitorMessage=state.error_code==='TYPELESS_CLIENT_UNAVAILABLE'
+    ? i18nText('ui.a10100000010','Toolkit 暂时无法通过 Typeless 客户端校验。额度、套餐、个性化和账号词库暂不可查，仍可手动切换有本机快照的账号。')
+    : state.message;
+  document.getElementById('quotaMonitorStatus').textContent=monitorMessage+(state.checked_at?i18nText("ui.fb091f0a05dd"," · 最近成功查询 ")+new Date(state.checked_at).toLocaleTimeString():'');
   renderAutoSwitch(state);
   const show=state.config.enabled&&['low','error','auto_pending','auto_countdown','auto_switching','auto_done'].includes(state.state);
   document.getElementById('quotaNotice').hidden=!show;

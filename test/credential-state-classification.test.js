@@ -80,3 +80,41 @@ test('文本形态的结构化错误码仍能识别为客户端拒绝', async ()
   const out = await liveStatusWith({ detail: '{"code":20006,"detail":"rejected"}' });
   assert.equal(out.credential_state, 'client_unavailable');
 });
+
+function liveStatusWithApiErrors(apiError) {
+  const status = C.createLiveStatus({
+    ensureAccessTokenFn: async () => 'access-token',
+    curlApiFn: async () => apiError,
+    nowFn: () => NOW,
+  });
+  return status({ user_id: 'account-a', token: 'access-token' });
+}
+
+test('业务接口的超时文案提到 access token 不算凭据失效', async () => {
+  const timeout = await liveStatusWithApiErrors({ _error: 'timeout while refreshing access token' });
+  assert.equal(timeout.credential_state, 'api_error', '网络抖动不能把账号送进失效清理候选');
+  assert.notEqual(timeout.token_valid, false);
+
+  const dropped = await liveStatusWithApiErrors({ detail: 'connect ETIMEDOUT: access token endpoint unreachable' });
+  assert.equal(dropped.credential_state, 'api_error');
+  assert.notEqual(dropped.token_valid, false);
+});
+
+test('业务接口明确返回未授权时才算凭据失效', async () => {
+  const out = await liveStatusWithApiErrors({ detail: 'Unauthorized' });
+  assert.equal(out.credential_state, 'expired');
+  assert.equal(out.token_valid, false);
+});
+
+test('本地判定出的无效或串号 refresh token 算凭据失效', async () => {
+  for (const message of ['refresh token 无效，请重新收录当前账号', 'refresh token 与账号不一致']) {
+    const status = C.createLiveStatus({
+      ensureAccessTokenFn: async () => { throw new Error(message); },
+      curlApiFn: async () => ({}),
+      nowFn: () => NOW,
+    });
+    const out = await status({ user_id: 'account-a', token: '' });
+    assert.equal(out.credential_state, 'expired', message);
+    assert.equal(out.token_valid, false);
+  }
+});

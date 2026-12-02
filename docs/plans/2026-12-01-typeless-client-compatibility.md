@@ -74,7 +74,7 @@ Typeless 2.14.0（2.14.0.142）升级后，Toolkit 2.2.1 的客户端校验在�
 
 ## 本机安装验收
 
-把 `lib/typeless-api-security.js` 单文件替换进 `/Applications/Typeless 工具集.app/Contents/Resources/server/lib/`（该文件与 2.2.1 基线逐字节一致，此次只换这一处），用 `codesign --force --deep --sign -` 重新做 adhoc 签名，`codesign --verify` 通过后重启宿主。替换前备份原文件，验证不通过时可直接还原。
+把 `lib/typeless-api-security.js` 单文件替换进应用包内的 `Contents/Resources/server/lib/`（该文件与 2.2.1 基线逐字节一致，此次只换这一处），重新做 adhoc 签名，`codesign --verify` 通过后重启宿主。替换前备份原文件，验证不通过时可直接还原。
 
 重启后 `/api/env` 返回 `api_signature: {ok: true, app_version: mac_2.14.0, format: semantic-fallback}`，`GET /api/accounts` 三个账号都返回实时数据：
 
@@ -84,7 +84,7 @@ Typeless 2.14.0（2.14.0.142）升级后，Toolkit 2.2.1 的客户端校验在�
 | 账号二 | 0 / 2000 | ready | 10 |
 | 账号三 | 0 / 2000 | ready | 10 |
 
-账号一从昨天的 0 变为 40，说明取到的是服务端实时值而不是缓存。安装版仍是 2.2.1，只带这一处修复，未包含本分支的降级改动。
+其中一个账号从昨天的 0 变为 40，说明取到的是服务端实时值而不是缓存。安装版仍是 2.2.1，只带这一处修复，未包含本分支的降级改动。
 
 ## 复审修复（2026-12-02）
 

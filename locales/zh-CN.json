@@ -493,6 +493,7 @@
   "ui.36957d433b94": "桌面宿主操作失败",
   "message.typeless_client_unavailable": "Toolkit 无法通过 Typeless 客户端校验，实时数据暂不可用。",
   "message.reset_quota_unavailable": "设备标识已重置；当前 Typeless 版本暂不支持读取额度，未执行额度选号，已停在登录页",
+  "message.dictionary_sync_client_unavailable": "当前 Typeless 版本暂不支持客户端校验，词库同步已暂停",
   "message.e651497732bf": "等待首次自动检查",
   "message.3853a6f120e3": "[dict-sync] 自动同步失败:",
   "message.4b3bd8888170": "正在检查并对齐词库",

@@ -493,6 +493,7 @@
   "ui.36957d433b94": "Aktion des Desktop-Hosts fehlgeschlagen",
   "message.typeless_client_unavailable": "Toolkit konnte den Typeless-Client nicht validieren. Live-Daten sind vorübergehend nicht verfügbar.",
   "message.reset_quota_unavailable": "Die Geräteidentität wurde zurückgesetzt; diese Typeless-Version kann das Kontingent nicht lesen, daher wurde keine kontingentbasierte Kontowahl ausgeführt und die App bleibt auf dem Anmeldebildschirm.",
+  "message.dictionary_sync_client_unavailable": "Diese Typeless-Version unterstützt die Client-Validierung nicht; die Wörterbuchsynchronisierung ist pausiert.",
   "message.e651497732bf": "Warte auf die erste automatische Prüfung",
   "message.3853a6f120e3": "[dict-sync] Automatische Synchronisierung fehlgeschlagen:",
   "message.4b3bd8888170": "Wörterbuch wird geprüft und abgeglichen",
