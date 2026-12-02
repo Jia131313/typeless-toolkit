@@ -197,3 +197,26 @@ test('普通同步失败仍报 error,不会被误标成不可用', async () => {
   assert.equal(result.status.state, 'error');
   assert.equal(controller.status().state, 'error');
 });
+
+test('同步结果行里的服务端拒绝同样进不可用状态', async () => {
+  const controller = createDictionarySyncController(async () => ({
+    results: [
+      { user_id: 'a', aligned: true },
+      { user_id: 'b', aligned: false, error: 'This client is not supported. Please use the official Typeless app.' },
+    ],
+    master_count: 1, account_count: 2, aligned_count: 1, failed_count: 1, all_aligned: false,
+  }), { getClientIssue: () => null, localMasterCount: () => 1 });
+
+  const result = await controller.run();
+  assert.equal(result.ok, false);
+  assert.equal(result.status.state, 'unavailable', '逐账号拒绝要能被控制器识别');
+  assert.equal(controller.status().state, 'unavailable');
+});
+
+test('错误文案里出现 20006 数字不算客户端拒绝', async () => {
+  const controller = createDictionarySyncController(async () => { throw new Error('EACCES: permission denied, open /Users/x/20006/master.txt'); },
+    { getClientIssue: () => null, localMasterCount: () => 1 });
+  const result = await controller.run();
+  assert.equal(result.status.state, 'error');
+  assert.equal(controller.status().state, 'error');
+});

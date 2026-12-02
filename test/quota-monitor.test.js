@@ -180,3 +180,22 @@ test('备用账号全部可读时仍正常推荐', async () => {
   assert.ok(state.candidate, '完整数据下应照常给出候选');
   assert.equal(state.candidate.user_id, 'b');
 });
+
+test('缓存的客户端拒绝在下一轮仍然阻断推荐', async () => {
+  const clientRejected = () => {
+    const error = new Error('官方接口不支持当前客户端，无法查询额度。');
+    error.code = 'CLIENT_UNSUPPORTED';
+    return error;
+  };
+  const h = harness({ fetchQuota: async account => {
+    if (account.user_id === 'b') throw clientRejected();
+    return parseQuota({ week_word_usage_value: account.user_id === 'a' ? 1850 : 100, week_word_usage_limit: 2000 });
+  } });
+  const first = await h.monitor.run();
+  assert.equal(first.candidate, null);
+  // 30 秒后仍在缓存有效期内:重抛的错误不能丢掉 CLIENT_UNSUPPORTED,否则会重新推荐
+  h.advance(30_000);
+  const second = await h.monitor.run();
+  assert.equal(second.candidate, null, '缓存命中时也要保留客户端拒绝分类');
+  assert.match(second.message, /服务端拒绝读取/);
+});

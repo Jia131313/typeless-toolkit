@@ -70,3 +70,13 @@ test('认不出的刷新失败保持未知,不把账号标成失效', async () =
   assert.equal(out.credential_state, 'refresh_error');
   assert.equal(out.token_valid, null);
 });
+
+test('文案里裸出现 20006 数字不当成客户端拒绝', async () => {
+  const out = await liveStatusWith({ detail: 'EACCES: permission denied, open /Users/x/20006/cache.json' });
+  assert.notEqual(out.credential_state, 'client_unavailable');
+});
+
+test('文本形态的结构化错误码仍能识别为客户端拒绝', async () => {
+  const out = await liveStatusWith({ detail: '{"code":20006,"detail":"rejected"}' });
+  assert.equal(out.credential_state, 'client_unavailable');
+});
