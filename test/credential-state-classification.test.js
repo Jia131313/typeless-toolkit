@@ -153,10 +153,12 @@ test('本地判定出的无效或串号 refresh token 算凭据失效', async ()
   }
 });
 
-test('服务端只给 401 错误码没有文案时也算凭据失效', async () => {
+test('裸 401 或带超时的 401 不能把账号列为凭据失效', async () => {
   for (const code of [401, '401']) {
-    const out = await liveStatusWithApiResponses({ code }, { code }, { code }, { code });
-    assert.equal(out.credential_state, 'expired', String(code));
-    assert.equal(out.token_valid, false);
+    for (const response of [{ code }, { code, _error: 'ETIMEDOUT while checking access token' }]) {
+      const out = await liveStatusWithApiResponses(response, response, response, response);
+      assert.equal(out.credential_state, 'api_error', JSON.stringify(response));
+      assert.equal(out.token_valid, null);
+    }
   }
 });
