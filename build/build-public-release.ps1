@@ -184,7 +184,11 @@ if (-not (Test-Path -LiteralPath $nodeExe)) {
   $expected = ($line -split '\s+')[0].ToLowerInvariant()
   $actual = Get-Sha256 $nodeZip
   if ($actual -ne $expected) { throw "Node.js archive checksum mismatch: expected $expected, got $actual" }
-  Expand-Archive -LiteralPath $nodeZip -DestinationPath $nodeCacheRoot -Force
+  # 不用 Expand-Archive:它在 Windows PowerShell/.NET Framework 上会调用不存在的三参数
+  # ExtractToDirectory 重载(CI 上已复现)。先清掉旧目录,再用两参数重载解压。
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  if (Test-Path -LiteralPath $nodeCache) { Remove-Item -LiteralPath $nodeCache -Recurse -Force }
+  [System.IO.Compression.ZipFile]::ExtractToDirectory($nodeZip, $nodeCacheRoot)
   Remove-Item -LiteralPath $nodeZip, $checksums -Force
 }
 
