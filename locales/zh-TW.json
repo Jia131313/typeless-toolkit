@@ -1,4 +1,7 @@
 {
+  "ui.a10100000010": "Toolkit 暫時無法通過 Typeless 用戶端驗證。額度、方案、個人化和帳號詞庫暫時無法查詢，仍可手動切換有本機快照的帳號。",
+  "ui.a10100000011": "詞庫同步已暫停",
+  "ui.a10100000012": "個人化資料未知",
   "ui.25244a23331d": "語言設定儲存失敗",
   "ui.e1329f526733": "切換語言會重新載入頁面。請先儲存尚未儲存的設定。要繼續嗎？",
   "ui.5c44f360cc45": "目前帳號狀態已更新",
@@ -488,6 +491,9 @@
   "ui.2e29631bbd0b": "自動切換帳號已開啟，切換過程會重新啟動 Typeless。",
   "ui.fb091f0a05dd": " · 最近成功查詢 ",
   "ui.36957d433b94": "桌面宿主操作失敗",
+  "message.typeless_client_unavailable": "Toolkit 無法通過 Typeless 用戶端驗證，即時資料暫時無法取得。",
+  "message.reset_quota_unavailable": "裝置識別已重置；目前 Typeless 版本暫不支援讀取額度，未執行額度選號，已停在登入頁",
+  "message.dictionary_sync_client_unavailable": "目前 Typeless 版本暫不支援用戶端校驗，詞庫同步已暫停",
   "message.e651497732bf": "等待首次自動檢查",
   "message.3853a6f120e3": "[dict-sync] 自動同步失敗:",
   "message.4b3bd8888170": "正在檢查並對齊詞庫",

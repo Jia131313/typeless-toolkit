@@ -18,12 +18,12 @@ const C = require('../lib/common');
 const uidA = '00000000-test-snap-aaaa-aaaaaaaaaaaa';
 const uidB = '00000000-test-snap-bbbb-bbbbbbbbbbbb';
 
-function writeProfile(uid, storageUserId, email) {
+function writeProfile(uid, storageUserId, email, roles) {
   const dir = path.join(C.PROFILES_DIR, uid);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
     path.join(dir, 'app-storage.json'),
-    JSON.stringify({ userData: { user_id: storageUserId, email } }, null, '\t')
+    JSON.stringify({ userData: { user_id: storageUserId, email, roles } }, null, '\t')
   );
   fs.writeFileSync(path.join(dir, 'user-data.json'), JSON.stringify({ token: 'test-' + storageUserId }));
 }
@@ -55,6 +55,20 @@ describe('snapshot identity', () => {
     assert.equal(meta.snapshot_mismatch, false);
     assert.equal(meta.snapshot_ok, true);
     assert.equal(C.hasValidSnapshot(uidB), true);
+  });
+
+  it('exposes a cached plan only for a matching identity and an unambiguous plan role', () => {
+    for (const [owner, roles, expected] of [
+      [uidA, [{ name: 'free' }], 'free'],
+      [uidA, [{ name: 'pro' }], 'pro'],
+      [uidB, [{ name: 'pro' }], null],
+      [null, [{ name: 'pro_trial' }], null],
+      [uidA, [{ name: 'free' }, { name: 'pro' }], null],
+      [uidA, [{ name: 'unknown' }], null],
+    ]) {
+      writeProfile(uidA, owner, 'fixture@example.invalid', roles);
+      assert.equal(C.inspectSnapshot(uidA).saved_role, expected);
+    }
   });
 
   it('restoreSnapshot rejects mismatched profile before copy', () => {

@@ -134,3 +134,89 @@ test('主词库保存按大小写和首尾空格合并，读取不改写原文�
   assert.deepEqual(result.merged, ['ALPHA', 'Beta']);
   assert.deepEqual(result.removed, []);
 });
+
+test('client incompatibility hides old alignment, retains local counts and resumes on the next check', async t => {
+  let issue = null;
+  let masterCount = 1;
+  let calls = 0;
+  const controller = createDictionarySyncController(async () => {
+    calls++;
+    return { master_count: masterCount, account_count: 1, aligned_count: 1, failed_count: 0, all_aligned: true };
+  }, { getClientIssue: () => issue, localMasterCount: () => masterCount });
+  t.after(() => controller.stop());
+
+  const first = await controller.run('manual');
+  assert.equal(first.status.state, 'aligned');
+  issue = 'Client unavailable';
+  masterCount = 2;
+  assert.equal(controller.status().state, 'unavailable');
+  assert.deepEqual(controller.status().summary, { master_count: 2 });
+  const blocked = await controller.run('periodic');
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.status.last_success_at, first.status.last_success_at);
+  assert.equal(calls, 1);
+
+  issue = null;
+  const restored = await controller.run('manual');
+  assert.equal(restored.status.state, 'aligned');
+  assert.equal(restored.status.summary.aligned_count, 1);
+  assert.equal(restored.status.summary.master_count, 2);
+  assert.equal(calls, 2);
+});
+
+test('任务中途失去客户端校验时,手动结果与状态轮询口径一致', async () => {
+  let issue = null;
+  const controller = createDictionarySyncController(async () => {
+    issue = '当前 Typeless 版本暂不支持客户端校验，词库同步已暂停';
+    throw new Error('sync aborted');
+  }, { getClientIssue: () => issue, localMasterCount: () => 0 });
+
+  const result = await controller.run();
+  assert.equal(result.ok, false);
+  assert.equal(result.status.state, 'unavailable');
+  assert.equal(controller.status().state, 'unavailable', '手动结果与轮询不能给出两种口径');
+  assert.equal(controller.status().msg, issue);
+});
+
+test('任务被服务端拒绝客户端时同样报不可用,而不是普通失败', async () => {
+  const rejected = new Error('官方接口不支持当前客户端');
+  rejected.code = 'CLIENT_UNSUPPORTED';
+  const controller = createDictionarySyncController(async () => { throw rejected; },
+    { getClientIssue: () => null, localMasterCount: () => 0 });
+
+  const result = await controller.run();
+  assert.equal(result.ok, false);
+  assert.equal(result.status.state, 'unavailable');
+  assert.equal(controller.status().state, 'unavailable');
+});
+
+test('普通同步失败仍报 error,不会被误标成不可用', async () => {
+  const controller = createDictionarySyncController(async () => { throw new Error('network down'); },
+    { getClientIssue: () => null, localMasterCount: () => 0 });
+  const result = await controller.run();
+  assert.equal(result.status.state, 'error');
+  assert.equal(controller.status().state, 'error');
+});
+
+test('同步结果行里的服务端拒绝同样进不可用状态', async () => {
+  const controller = createDictionarySyncController(async () => ({
+    results: [
+      { user_id: 'a', aligned: true },
+      { user_id: 'b', aligned: false, error: 'This client is not supported. Please use the official Typeless app.' },
+    ],
+    master_count: 1, account_count: 2, aligned_count: 1, failed_count: 1, all_aligned: false,
+  }), { getClientIssue: () => null, localMasterCount: () => 1 });
+
+  const result = await controller.run();
+  assert.equal(result.ok, false);
+  assert.equal(result.status.state, 'unavailable', '逐账号拒绝要能被控制器识别');
+  assert.equal(controller.status().state, 'unavailable');
+});
+
+test('错误文案里出现 20006 数字不算客户端拒绝', async () => {
+  const controller = createDictionarySyncController(async () => { throw new Error('EACCES: permission denied, open /Users/x/20006/master.txt'); },
+    { getClientIssue: () => null, localMasterCount: () => 1 });
+  const result = await controller.run();
+  assert.equal(result.status.state, 'error');
+  assert.equal(controller.status().state, 'error');
+});

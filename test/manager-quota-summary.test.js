@@ -24,3 +24,42 @@ test('额度余量按账号分别截断，未知额度不参与计算', () => {
     assert.deepEqual([result.used, result.limit, result.remaining, result.known], expected);
   }
 });
+
+test('a delayed refresh cannot overwrite newer client-unavailable account data', async () => {
+  const messages = [];
+  const pending = [];
+  const elements = {
+    grid: {},
+    filterbar: { style: {} },
+    remoteDataNotice: { hidden: true },
+  };
+  const context = vm.createContext({
+    api: url => new Promise(resolve => pending.push({ url, resolve })),
+    document: { getElementById: id => elements[id] },
+    render() {},
+    renderStats() {},
+    refreshDictionarySyncStatus: () => messages.push('dictionary'),
+  });
+  const load = html.match(/async function loadAccounts\(\)\s*\{[\s\S]*?\n\}/)[0];
+  vm.runInContext('let ACCOUNTS = [], accountsRequestId = 0;\n' + load, context);
+  const local = { status: 'OK', data: [{ nickname: 'local' }], quick: true };
+
+  const staleRefresh = context.loadAccounts();
+  assert.equal(pending[0].url, '/api/accounts?quick=1');
+  pending.shift().resolve(local);
+  await staleRefresh;
+  const stale = pending.shift();
+
+  const latestRefresh = context.loadAccounts();
+  pending.shift().resolve(local);
+  await latestRefresh;
+  const unavailable = { status: 'OK', data: [{ nickname: 'newest' }], remote_unavailable: true };
+  pending.shift().resolve(unavailable);
+  await new Promise(setImmediate);
+  stale.resolve({ status: 'OK', data: [{ nickname: 'stale' }] });
+  await new Promise(setImmediate);
+
+  assert.equal(vm.runInContext('ACCOUNTS[0].nickname', context), 'newest');
+  assert.equal(elements.remoteDataNotice.hidden, false);
+  assert.deepEqual(messages, ['dictionary']);
+});

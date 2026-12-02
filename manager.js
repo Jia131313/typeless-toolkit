@@ -151,6 +151,22 @@ function scheduleAccountSync(reason, delay = 800) {
   accountSyncTimer.unref();
 }
 
+// 服务端拒绝客户端(20006)与本地校验不可用对用户是同一件事:词库同步暂停。
+// 识别规则统一放在 lib/common.js,这里不再维护第二套正则,避免两边漂移。
+const CLIENT_UNAVAILABLE_MSG = '当前 Typeless 版本暂不支持客户端校验，词库同步已暂停';
+function isClientRejectionError(error) {
+  return Boolean(error) && Boolean(C.clientRejectionCode(error.code, String(error.message || '')));
+}
+/** 同步函数把单账号的失败收进结果行,catch 收不到,需要在这里识别客户端拒绝 */
+function clientRejectionInSyncResult(result) {
+  const rows = Array.isArray(result && result.results) ? result.results : [];
+  for (const row of rows) {
+    if (!row || row.aligned) continue;
+    if (C.clientRejectionCode(row.error_code, String(row.error || row.msg || ''))) return CLIENT_UNAVAILABLE_MSG;
+  }
+  return null;
+}
+
 function createDictionarySyncController(syncFn, opts = {}) {
   const intervalMs = opts.intervalMs || AUTO_SYNC_INTERVAL_MS;
   const startupDelayMs = opts.startupDelayMs ?? AUTO_SYNC_STARTUP_DELAY_MS;
@@ -160,6 +176,8 @@ function createDictionarySyncController(syncFn, opts = {}) {
   const clearTimeoutFn = opts.clearTimeoutFn || clearTimeout;
   const setIntervalFn = opts.setIntervalFn || setInterval;
   const clearIntervalFn = opts.clearIntervalFn || clearInterval;
+  const getClientIssue = opts.getClientIssue || (() => null);
+  const localMasterCount = opts.localMasterCount;
   const pendingReasons = new Set();
   let debounceTimer = null;
   let intervalTimer = null;
@@ -182,6 +200,18 @@ function createDictionarySyncController(syncFn, opts = {}) {
   const iso = value => new Date(value).toISOString();
   const unref = timer => { if (timer && typeof timer.unref === 'function') timer.unref(); return timer; };
   const snapshot = () => ({ ...state, reasons: [...state.reasons] });
+  const unavailable = issue => ({
+    ...snapshot(),
+    state: 'unavailable',
+    summary: { master_count: localMasterCount() },
+    failures: [],
+    error: null,
+    msg: issue,
+  });
+  const status = () => {
+    const issue = getClientIssue();
+    return issue ? unavailable(issue) : snapshot();
+  };
 
   const schedule = (reason = 'change', delayMs = debounceMs) => {
     pendingReasons.add(reason);
@@ -205,6 +235,11 @@ function createDictionarySyncController(syncFn, opts = {}) {
     }
     const reasons = [...pendingReasons];
     pendingReasons.clear();
+    const issue = getClientIssue();
+    if (issue) {
+      state = { ...unavailable(issue), running: false, next_check_at: null, reasons };
+      return { ok: false, error: issue, status: snapshot() };
+    }
     state = {
       ...state,
       state: 'checking',
@@ -219,6 +254,11 @@ function createDictionarySyncController(syncFn, opts = {}) {
       try {
         const result = await syncFn();
         const finishedAt = iso(now());
+        const issue = getClientIssue() || clientRejectionInSyncResult(result);
+        if (issue) {
+          state = { ...unavailable(issue), running: false, last_finished_at: finishedAt };
+          return { ok: false, error: issue, status: snapshot() };
+        }
         const empty = result.account_count === 0;
         const ok = empty || result.all_aligned;
         state = {
@@ -243,11 +283,19 @@ function createDictionarySyncController(syncFn, opts = {}) {
         };
         return { ok, result, status: snapshot() };
       } catch (error) {
+        const finishedAt = iso(now());
+        // 本地校验刚失效、或任务中途被服务端拒绝:统一报「不可用」,
+        // 否则手动请求会显示 error 而状态轮询显示 unavailable,同一次失败两种口径。
+        const issue = getClientIssue() || (isClientRejectionError(error) ? CLIENT_UNAVAILABLE_MSG : null);
+        if (issue) {
+          state = { ...unavailable(issue), running: false, last_finished_at: finishedAt };
+          return { ok: false, error: issue, status: snapshot() };
+        }
         state = {
           ...state,
           state: 'error',
           running: false,
-          last_finished_at: iso(now()),
+          last_finished_at: finishedAt,
           error: error.message || String(error),
           failures: [],
           msg: '自动对齐失败，将在下次检查时重试',
@@ -280,12 +328,15 @@ function createDictionarySyncController(syncFn, opts = {}) {
     intervalTimer = null;
   };
 
-  return { schedule, run, start, stop, status: snapshot };
+  return { schedule, run, start, stop, status };
 }
 
 const dictionarySync = createDictionarySyncController(async () => {
   try { return await syncAllAccounts(); }
   finally { scheduleAccountSync('dictionary-aligned'); }
+}, {
+  getClientIssue: () => readAccounts().length ? C.typelessClientIssue() : null,
+  localMasterCount: () => readMaster().length,
 });
 
 function createPaywallMaintenanceController(statusFn, repairFn, runningFn, opts = {}) {
@@ -828,7 +879,7 @@ async function fetchAccountLearningRatio(userId) {
 
 const quotaMonitor = createQuotaMonitor({
   readAccounts, readCurrent: detectCurrentAccountFromFile, isRunning: isTypelessRunning,
-  inspectSnapshot, config: quotaConfig,
+  inspectSnapshot, config: quotaConfig, getClientIssue: C.typelessClientIssue,
   fetchQuota: createQuotaFetcher({ ensureAccessToken: ensureAccountAccessToken, request: curlApi }),
   // 读不到听写状态时传 null,自动切号会被安全地保持关闭
   dictation: sqliteAvailable() ? dictationWatcher : null,
@@ -850,11 +901,26 @@ let accountSwitchInFlight = false;
 async function resetDeviceAndSignIn() {
   // 先选号:此时 Typeless 还在运行,额度查询与快照都可用
   let picked = null;
+  let quotaUnavailable = false;
   try { picked = await quotaMonitor.selectBestAccount(null); }
-  catch (e) { log('[reset] 选号失败:', e.message); }
+  catch (e) {
+    // 客户端校验不可用时额度不可查:照旧重置并停在登录页,但结果要和「查过、确实没有」区分
+    quotaUnavailable = e.code === 'TYPELESS_CLIENT_UNAVAILABLE';
+    log('[reset] 选号失败:', e.message);
+  }
+
+  if (quotaUnavailable) {
+    await resetDevice();
+    return { signed_in: false, reason: 'quota-unavailable' };
+  }
 
   if (!picked || picked.__none) {
-    // 没有合格账号:按老行为重置并停在登录页
+    // 没有合格账号:按老行为重置并停在登录页。
+    // 本地校验通过、但所有候选都被服务端拒绝时,同样属于「额度不可查」而不是「查过没有」。
+    if (picked && picked.client_unavailable) {
+      await resetDevice();
+      return { signed_in: false, reason: 'quota-unavailable' };
+    }
     await resetDevice();
     return { signed_in: false, reason: 'no-eligible-account' };
   }
@@ -1050,9 +1116,11 @@ const server = http.createServer(async (req, res) => {
       // 首屏优先:?quick=1 只返回本地可得的字段(有效期、快照状态),
       // 不发任何官方接口,页面先据此把卡片画出来,再补一次完整状态。
       const quick = u.searchParams.get('quick') === '1';
+      const clientIssue = !quick && accs.length > 0 ? C.typelessClientIssue() : null;
+      const remoteUnavailable = !!clientIssue;
       let live;
-      if (quick) {
-        live = await Promise.all(accs.map(acc => liveStatus(acc, { staticOnly: true })));
+      if (quick || remoteUnavailable) {
+        live = await Promise.all(accs.map(acc => liveStatus(acc, { staticOnly: true, remoteUnavailable, clientError: clientIssue })));
       } else {
         // 上游 c5f784f:限制状态查询并发，避免账号多时瞬间启动大量 curl。
         live = new Array(accs.length);
@@ -1060,7 +1128,7 @@ const server = http.createServer(async (req, res) => {
         const worker = async () => {
           while (cursor < accs.length) {
             const i = cursor++;
-            live[i] = await liveStatus(accs[i]).catch(e => ({ token_valid: false, _err: e.message }));
+            live[i] = await liveStatus(accs[i]).catch(e => ({ token_valid: null, _err: e.message }));
           }
         };
         await Promise.all(Array.from(
@@ -1070,9 +1138,10 @@ const server = http.createServer(async (req, res) => {
       }
       const data = accs.map((a, i) => {
         const snap = inspectSnapshot(a.user_id);
+        if (remoteUnavailable) live[i].saved_role = snap.saved_role;
         return accountForClient(a, live[i], snap.has_snapshot, snap);
       });
-      return send(res, 200, { status: 'OK', data, quick });
+      return send(res, 200, { status: 'OK', data, quick, remote_unavailable: remoteUnavailable });
     }
     // 当前账号只读 app-storage.json；页面每 20 秒轮询也绝不能因此重启 Typeless。
     // 仅显式 ?reconnect=1 才允许 macOS 进入 CDP 自愈，日常 UI 不使用该模式。
@@ -1226,7 +1295,9 @@ const server = http.createServer(async (req, res) => {
           data: outcome,
           msg: outcome.signed_in
             ? `设备标识已重置，并已自动登录「${outcome.name}」（剩余 ${outcome.remaining} 字）`
-            : '设备标识已重置；按当前额度规则没有符合条件的账号，已停在登录页',
+            : outcome.reason === 'quota-unavailable'
+              ? '设备标识已重置；当前 Typeless 版本暂不支持读取额度，未执行额度选号，已停在登录页'
+              : '设备标识已重置；按当前额度规则没有符合条件的账号，已停在登录页',
         });
       } catch (error) {
         return send(res, 500, { status: 'FAIL', msg: '重置设备后自动登录失败：' + (error.message || error) });
@@ -1374,6 +1445,7 @@ const server = http.createServer(async (req, res) => {
       const methods = new Set([
         'set_theme',
         'save_account_bundle',
+        'save_dictionary',
         'open_privacy_settings',
         'reset_privacy_permissions',
         'open_toolkit_update_file',
@@ -1543,6 +1615,7 @@ const server = http.createServer(async (req, res) => {
       const id = decodeURIComponent(p.split('/')[3]);
       const acc = readAccounts().find(x => x.user_id === id);
       if (!acc) return send(res, 404, { status: 'FAIL', msg: '账号不存在' });
+      C.requireTypelessClient();
       const r = await syncAccount(acc);
       dictionarySync.schedule('single-account-sync');
       return send(res, 200, { status: r.aligned ? 'OK' : 'FAIL', data: r, msg: r.msg });
@@ -1556,6 +1629,7 @@ const server = http.createServer(async (req, res) => {
       const src = accs.find(x => x.user_id === srcId);
       const dst = accs.find(x => x.user_id === dstId);
       if (!src || !dst) return send(res, 404, { status: 'FAIL', msg: '账号不存在' });
+      C.requireTypelessClient();
       const srcToken = await ensureAccountAccessToken(src);
       const dstToken = await ensureAccountAccessToken(dst);
       const sl = await fetchAllWords(srcToken);
@@ -1592,6 +1666,7 @@ const server = http.createServer(async (req, res) => {
       const id = decodeURIComponent(p.split('/')[3]);
       const acc = readAccounts().find(x => x.user_id === id);
       if (!acc) return send(res, 404, { status: 'FAIL', msg: '账号不存在' });
+      C.requireTypelessClient();
       const token = await ensureAccountAccessToken(acc);
       const dl = await fetchAllWords(token);
       return send(res, 200, { status: 'OK', data: dl });
@@ -1601,6 +1676,7 @@ const server = http.createServer(async (req, res) => {
       const id = decodeURIComponent(p.split('/')[3]);
       const acc = readAccounts().find(x => x.user_id === id);
       if (!acc) return send(res, 404, { status: 'FAIL', msg: '账号不存在' });
+      C.requireTypelessClient();
       const token = await ensureAccountAccessToken(acc);
       const dl = await fetchAllWords(token);
       const name = (acc.nickname || id).replace(/[\\/:*?"<>|]/g, '_');
@@ -1611,6 +1687,7 @@ const server = http.createServer(async (req, res) => {
       const id = decodeURIComponent(p.split('/')[3]);
       const acc = readAccounts().find(x => x.user_id === id);
       if (!acc) return send(res, 404, { status: 'FAIL', msg: '账号不存在' });
+      C.requireTypelessClient();
       const r = await syncAccount(acc);
       dictionarySync.schedule('single-account-sync');
       return send(res, 200, { status: r.aligned ? 'OK' : 'FAIL', data: r, msg: r.msg });
@@ -1661,6 +1738,7 @@ const server = http.createServer(async (req, res) => {
       const acc = readAccounts().find(x => x.user_id === id);
       const b = await readBody(req);
       if (!acc) return send(res, 404, { status: 'FAIL', msg: '账号不存在' });
+      C.requireTypelessClient();
       const token = await ensureAccountAccessToken(acc);
       const r = await curlApi('POST', '/user/dictionary/bulk-import', token, { content: b.term });
       if (r._error || r.detail) return send(res, 502, { status: 'FAIL', msg: String(r.detail || r._error || r._raw || '添加失败') });
@@ -1674,6 +1752,7 @@ const server = http.createServer(async (req, res) => {
       const acc = readAccounts().find(x => x.user_id === id);
       if (!acc) return send(res, 404, { status: 'FAIL', msg: '账号不存在' });
       const term = u.searchParams.get('term');
+      C.requireTypelessClient();
       const token = await ensureAccountAccessToken(acc);
       const dl = await fetchAllWords(token);
       const w = (dl.words || []).find(x => x.term === term);
@@ -1875,7 +1954,12 @@ const server = http.createServer(async (req, res) => {
       }
     }
     send(res, 404, { status: 'FAIL', msg: 'not found: ' + p });
-  } catch (e) { send(res, 500, { status: 'FAIL', msg: e.message }); }
+  } catch (e) {
+    if (e.code === 'TYPELESS_CLIENT_UNAVAILABLE') {
+      return send(res, 503, { status: 'FAIL', error_code: e.code, msg: e.message });
+    }
+    return send(res, 500, { status: 'FAIL', msg: e.message });
+  }
 });
 
 function startServer() {

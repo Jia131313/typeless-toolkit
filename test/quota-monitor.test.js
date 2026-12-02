@@ -136,3 +136,66 @@ test('a reset or changed current account creates a new notification episode', as
   h.usage.a = 1900; const second = await h.monitor.run(); assert.notEqual(second.alert_id, first.alert_id);
   h.monitor.invalidate(); await assert.rejects(h.monitor.validateSwitch('b', { current_user_id: 'a', alert_id: second.alert_id }));
 });
+
+test('全部候选都被服务端拒绝时,选号结果标明额度不可查而不是没有合格账号', async () => {
+  const rejected = () => {
+    const error = new Error('官方接口不支持当前客户端，无法查询额度。');
+    error.code = 'CLIENT_UNSUPPORTED';
+    return error;
+  };
+  const all = harness({ fetchQuota: async () => { throw rejected(); } });
+  const rejectedResult = await all.monitor.selectBestAccount(null);
+  assert.equal(rejectedResult.__none, true);
+  assert.equal(rejectedResult.client_unavailable, true);
+
+  // 有候选正常查过且额度不足时,仍然是「查过、确实没有」,不能冒充客户端不可用
+  const mixed = harness({ fetchQuota: async account => {
+    if (account.user_id === 'b') throw rejected();
+    return parseQuota({ week_word_usage_value: 1950, week_word_usage_limit: 2000 });
+  } });
+  const mixedResult = await mixed.monitor.selectBestAccount(null);
+  assert.equal(mixedResult.__none, true);
+  assert.equal(mixedResult.client_unavailable, false);
+});
+
+test('备用账号扫描中被服务端拒绝时不发布基于部分数据的推荐', async () => {
+  const clientRejected = () => {
+    const error = new Error('官方接口不支持当前客户端，无法查询额度。');
+    error.code = 'CLIENT_UNSUPPORTED';
+    return error;
+  };
+  const h = harness({ fetchQuota: async account => {
+    if (account.user_id === 'b') throw clientRejected();
+    return parseQuota({ week_word_usage_value: account.user_id === 'a' ? 1850 : 100, week_word_usage_limit: 2000 });
+  } });
+  const state = await h.monitor.run();
+  assert.equal(state.candidate, null, '部分账号额度不可读时不能推荐切换');
+  assert.match(state.message, /服务端拒绝读取/);
+  assert.equal(state.auto, null);
+});
+
+test('备用账号全部可读时仍正常推荐', async () => {
+  const h = harness();
+  const state = await h.monitor.run();
+  assert.ok(state.candidate, '完整数据下应照常给出候选');
+  assert.equal(state.candidate.user_id, 'b');
+});
+
+test('缓存的客户端拒绝在下一轮仍然阻断推荐', async () => {
+  const clientRejected = () => {
+    const error = new Error('官方接口不支持当前客户端，无法查询额度。');
+    error.code = 'CLIENT_UNSUPPORTED';
+    return error;
+  };
+  const h = harness({ fetchQuota: async account => {
+    if (account.user_id === 'b') throw clientRejected();
+    return parseQuota({ week_word_usage_value: account.user_id === 'a' ? 1850 : 100, week_word_usage_limit: 2000 });
+  } });
+  const first = await h.monitor.run();
+  assert.equal(first.candidate, null);
+  // 30 秒后仍在缓存有效期内:重抛的错误不能丢掉 CLIENT_UNSUPPORTED,否则会重新推荐
+  h.advance(30_000);
+  const second = await h.monitor.run();
+  assert.equal(second.candidate, null, '缓存命中时也要保留客户端拒绝分类');
+  assert.match(second.message, /服务端拒绝读取/);
+});
