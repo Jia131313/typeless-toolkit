@@ -891,7 +891,12 @@ async function resetDeviceAndSignIn() {
   }
 
   if (!picked || picked.__none) {
-    // 没有合格账号:按老行为重置并停在登录页
+    // 没有合格账号:按老行为重置并停在登录页。
+    // 本地校验通过、但所有候选都被服务端拒绝时,同样属于「额度不可查」而不是「查过没有」。
+    if (picked && picked.client_unavailable) {
+      await resetDevice();
+      return { signed_in: false, reason: 'quota-unavailable' };
+    }
     await resetDevice();
     return { signed_in: false, reason: 'no-eligible-account' };
   }

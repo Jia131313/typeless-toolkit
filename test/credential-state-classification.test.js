@@ -1,51 +1,72 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createLiveStatus } = require('../lib/common');
+const C = require('../lib/common');
 
-const ACCOUNT = { user_id: 'account-a', token: 'plain-token', refresh_token: 'plain-refresh' };
+const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+const NOW = Date.now();
 
-function statusOf(error) {
-  const liveStatus = createLiveStatus({
-    ensureAccessTokenFn: async () => { throw error; },
-    curlApiFn: async () => ({}),
-    nowFn: () => Date.now(),
+/** 真实的刷新调用链:refresh token → refreshRequestFn 响应 → 错误 → 凭据状态 */
+function liveStatusWith(refreshResponse) {
+  const refreshToken = [b64({ alg: 'none' }), b64({
+    type: 'refresh', subject: { user_id: 'account-a' }, exp: Math.floor(NOW / 1000) + 86400,
+  }), 'signature'].join('.');
+  const account = { user_id: 'account-a', token: '', refresh_token: refreshToken };
+  const manager = C.createAccountCredentialManager({
+    readAccountsFn: () => [account],
+    writeAccountsFn: () => {},
+    refreshRequestFn: async () => refreshResponse,
+    appName: 'fixture',
+    nowFn: () => NOW,
   });
-  return liveStatus(ACCOUNT);
+  const status = C.createLiveStatus({
+    ensureAccessTokenFn: item => manager.ensureAccessToken(item),
+    curlApiFn: async () => ({}),
+    nowFn: () => NOW,
+  });
+  return status(account);
 }
 
-test('服务端以 20006 拒绝客户端时不算账号失效', async () => {
-  const error = new Error('刷新 access token 失败：This client is not supported. Please use the official Typeless app.');
-  error.code = 'CLIENT_UNSUPPORTED';
-  const out = await statusOf(error);
-  assert.equal(out.credential_state, 'client_unavailable');
-  assert.equal(out.token_valid, null, '客户端兼容问题不能把账号标成失效');
+test('仓库记录过的 402 Invalid refresh token 是真实撤销', async () => {
+  const out = await liveStatusWith({ code: 402, detail: 'Invalid refresh token' });
+  assert.equal(out.credential_state, 'expired');
+  assert.equal(out.token_valid, false);
 });
 
-test('即使错误没有带 code,也能从拒绝文案认出客户端被拒', async () => {
-  const out = await statusOf(new Error('刷新 access token 失败：{"code":20006,"detail":"This client is not supported. Please use the official Typeless app."}'));
-  assert.equal(out.credential_state, 'client_unavailable');
+test('结构化 20006 即使没有文案也保留客户端拒绝分类', async () => {
+  const bare = await liveStatusWith({ code: 20006 });
+  assert.equal(bare.credential_state, 'client_unavailable');
+  assert.equal(bare.token_valid, null);
+
+  const withDetail = await liveStatusWith({ code: 20006, detail: 'This client is not supported. Please use the official Typeless app.' });
+  assert.equal(withDetail.credential_state, 'client_unavailable');
+});
+
+test('超时文案里同时出现过期字样时按可重试网络失败处理', async () => {
+  const out = await liveStatusWith({ detail: 'Operation timed out after 20000 ms; cached access token expired' });
+  assert.equal(out.credential_state, 'network_error', '不能把超时误判成凭据失效');
   assert.equal(out.token_valid, null);
 });
 
-test('可重试的网络失败单独归类,不进失效候选', async () => {
-  const out = await statusOf(new Error('刷新 access token 失败：curl: (28) Operation timed out after 20000 milliseconds'));
-  assert.equal(out.credential_state, 'network_error');
-  assert.equal(out.token_valid, null);
+test('服务端明确返回 invalid_grant 时才算过期', async () => {
+  const out = await liveStatusWith({ detail: '{"detail":"invalid_grant"}' });
+  assert.equal(out.credential_state, 'expired');
+  assert.equal(out.token_valid, false);
 });
 
-test('确认过期或撤销的凭据才标记失效', async () => {
-  const expired = await statusOf(new Error('refresh token 已过期，请重新登录并收录账号'));
-  assert.equal(expired.credential_state, 'expired');
-  assert.equal(expired.token_valid, false);
-
-  const revoked = await statusOf(new Error('刷新 access token 失败：{"detail":"invalid_grant"}'));
-  assert.equal(revoked.credential_state, 'expired');
-  assert.equal(revoked.token_valid, false);
+test('没有 refresh token 才直接判过期', async () => {
+  const status = C.createLiveStatus({
+    ensureAccessTokenFn: async () => { throw new Error('登录凭证已过期，且没有 refresh token，请重新收录当前账号'); },
+    curlApiFn: async () => ({}),
+    nowFn: () => NOW,
+  });
+  const out = await status({ user_id: 'account-a', token: '' });
+  assert.equal(out.credential_state, 'expired');
+  assert.equal(out.token_valid, false);
 });
 
-test('无法归类的刷新失败保持未知,不把账号标成失效', async () => {
-  const out = await statusOf(new Error('刷新 access token 失败：服务端暂时不可用'));
+test('认不出的刷新失败保持未知,不把账号标成失效', async () => {
+  const out = await liveStatusWith({ detail: '服务端暂时不可用' });
   assert.equal(out.credential_state, 'refresh_error');
   assert.equal(out.token_valid, null);
 });

@@ -148,6 +148,7 @@ test('renders account actions from current-account, snapshot, and cloud-only sta
         token_valid: true,
         dict_count: 12,
         credential_days_left: 336,
+        saved_role: 'free',
         personal: { total_learning_ratio: 0.42 },
         usage: { week_word_usage_value: 2000, week_word_usage_limit: 8000 },
       },
@@ -155,7 +156,7 @@ test('renders account actions from current-account, snapshot, and cloud-only sta
     {
       user_id: 'ready-id', nickname: '可切换账号', email: 'ready@example.com', role: 'pro',
       has_snapshot: true, snapshot_ok: true,
-      live: { token_valid: true, dict_count: 8, credential_days_left: 343, personal: {}, usage: {} },
+      live: { token_valid: true, dict_count: 8, credential_days_left: 343, saved_role: 'pro', personal: {}, usage: {} },
     },
     {
       user_id: 'mismatch-id', nickname: '串号快照', email: 'mismatch@example.com',

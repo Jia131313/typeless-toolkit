@@ -97,3 +97,13 @@ Typeless 2.14.0（2.14.0.142）升级后，Toolkit 2.2.1 的客户端校验在�
 5. **降级原因的本地化**。`live._err` 不再直接进界面，改用 `liveErrorText()` / `apiFailureText()` 按 `client_unavailable` 走 i18n；英文界面不再出现中文降级原因。
 
 新增 `test/credential-state-classification.test.js`（5 项分类用例）与 `test/manager-account-badges.test.js`（4 项徽章、清理候选与本地化用例），并更新受影响的批量清理与 HTTP 用例。Node.js 22 / 26 各 **301 项，通过 297、失败 0、跳过 4**。
+
+## 第二轮复审修复（2026-12-02）
+
+1. **真实撤销漏标**：`402 Invalid refresh token` 是仓库 CHANGELOG 里记录过的吊销信号，原分类未覆盖，被归成 `refresh_error`。已加入失效判定；同时把「可重试传输失败」的判定提到失效判定之前，避免超时文案里捎带 token 字样时被误标为过期。
+2. **结构化 20006 丢失分类**：官方可能只返回 `code` 不给 `detail`，原实现只在文案里找拒绝信号。改为先读结构化 `code === 20006`。
+3. **徽章回落到旧记录**：卡片原本用 `live.saved_role || a.role`，串号或角色歧义时后端不给 `saved_role`，前端仍会拿账号列表里的旧 `role` 显示「已保存」。改为只用后端核对过身份的 `saved_role`。
+4. **重置口径再收窄**：本地检查通过、但所有候选都在服务端被拒绝时，选号会返回 `client_unavailable: true`，重置结果仍归为 `quota-unavailable`，不再冒充「查过、没有合格候选」。
+5. **本地化补两处**：`liveErrorText` 同时识别 `client_unavailable` 状态（不只是布尔字段）；重置结果文案新增 `message.reset_quota_unavailable`，9 种语言均有翻译。
+
+测试改为从真实刷新链路断言（`createAccountCredentialManager` + `createLiveStatus`），覆盖 402、结构化 20006、超时含过期字样等入口；补「全部候选被拒绝」的选号用例与「徽章不回落旧记录」的源码断言。Node.js 22 / 26 各 **304 项，通过 300、失败 0、跳过 4**。

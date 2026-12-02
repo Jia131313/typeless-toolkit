@@ -43,8 +43,18 @@ test('客户端不可用的原因在英文界面输出英文', () => {
   const en = harness('en');
   const cardText = en.liveErrorText({ client_unavailable: true });
   assert.ok(cardText && !/[\u4e00-\u9fff]/.test(cardText), cardText);
+  // 服务端拒绝客户端时后端只给 credential_state,也必须走本地化
+  const rejected = en.liveErrorText({ credential_state: 'client_unavailable', _err: '刷新 access token 失败：This client is not supported.' });
+  assert.ok(rejected && !/[\u4e00-\u9fff]/.test(rejected), rejected);
   const toastText = en.apiFailureText({ error_code: 'TYPELESS_CLIENT_UNAVAILABLE' });
   assert.ok(toastText && !/[\u4e00-\u9fff]/.test(toastText), toastText);
+});
+
+test('徽章不回落到旧账号记录的角色', () => {
+  // 串号或歧义时后端不给 saved_role,前端不得再用 a.role 顶替,否则会显示「已保存：Pro」
+  assert.doesNotMatch(html, /accountRoleBadge\(live,live\.saved_role\|\|a\.role/);
+  const zh = harness('zh-CN');
+  assert.equal(zh.accountRoleBadge({ credential_state: 'api_error' }, '').label, '套餐读取失败');
 });
 
 test('加词删词失败时展示后端原因而不是只有「失败」', () => {

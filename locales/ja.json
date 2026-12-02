@@ -492,6 +492,7 @@
   "ui.fb091f0a05dd": " · 最近の照会成功 ",
   "ui.36957d433b94": "デスクトップホストの操作に失敗しました",
   "message.typeless_client_unavailable": "Toolkit で Typeless クライアントを検証できませんでした。リアルタイムデータは一時的に利用できません。",
+  "message.reset_quota_unavailable": "デバイス識別子をリセットしました。現在の Typeless ではクォータを読み取れないため、クォータによるアカウント選択は実行せず、ログイン画面で停止しています。",
   "message.e651497732bf": "初回の自動確認を待機中",
   "message.3853a6f120e3": "[dict-sync] 自動同期に失敗しました:",
   "message.4b3bd8888170": "辞書を確認して同期しています",

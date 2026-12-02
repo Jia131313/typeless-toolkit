@@ -492,6 +492,7 @@
   "ui.fb091f0a05dd": " · 최근 성공 조회 ",
   "ui.36957d433b94": "데스크톱 호스트 작업 실패",
   "message.typeless_client_unavailable": "Toolkit에서 Typeless 클라이언트를 확인하지 못했습니다. 실시간 데이터를 일시적으로 사용할 수 없습니다.",
+  "message.reset_quota_unavailable": "장치 식별자가 재설정되었습니다. 현재 Typeless 버전에서는 할당량을 읽을 수 없어 할당량 기반 계정 선택을 실행하지 않았고 로그인 화면에 머물러 있습니다.",
   "message.e651497732bf": "첫 자동 확인 대기",
   "message.3853a6f120e3": "[dict-sync] 자동 동기화 실패:",
   "message.4b3bd8888170": "사전을 확인하고 정렬하는 중",

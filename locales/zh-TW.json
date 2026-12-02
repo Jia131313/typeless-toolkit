@@ -492,6 +492,7 @@
   "ui.fb091f0a05dd": " · 最近成功查詢 ",
   "ui.36957d433b94": "桌面宿主操作失敗",
   "message.typeless_client_unavailable": "Toolkit 無法通過 Typeless 用戶端驗證，即時資料暫時無法取得。",
+  "message.reset_quota_unavailable": "裝置識別已重置；目前 Typeless 版本暫不支援讀取額度，未執行額度選號，已停在登入頁",
   "message.e651497732bf": "等待首次自動檢查",
   "message.3853a6f120e3": "[dict-sync] 自動同步失敗:",
   "message.4b3bd8888170": "正在檢查並對齊詞庫",

@@ -1475,7 +1475,7 @@ function accountIsBroken(account){
   return account?.live?.credential_state==='expired';
 }
 function liveErrorText(live){
-  if(live?.client_unavailable) return i18nText('ui.a10100000010','Toolkit 暂时无法通过 Typeless 客户端校验。额度、套餐、个性化和账号词库暂不可查，仍可手动切换有本机快照的账号。');
+  if(live?.client_unavailable||live?.credential_state==='client_unavailable') return i18nText('ui.a10100000010','Toolkit 暂时无法通过 Typeless 客户端校验。额度、套餐、个性化和账号词库暂不可查，仍可手动切换有本机快照的账号。');
   return live?._err||'';
 }
 function apiFailureText(result){
@@ -1627,7 +1627,7 @@ function render(){
       : null;
     const ini=(a.nickname||a.email||'?').trim().charAt(0).toUpperCase();
     const cloudOnly=!!a.cloud_only && !a.has_snapshot;
-    const roleBadge=accountRoleBadge(live,live.saved_role||a.role||'');
+    const roleBadge=accountRoleBadge(live,live.saved_role||'');
     // 徽章区:原有套餐/状态徽章 + 凭据失效徽章
     const badges = `<span class="badge ${roleBadge.className}" title="${esc(roleBadge.title)}">${esc(roleBadge.label)}</span>`
       + (credentialBadge ? `<span class="badge ${credentialBadge.className}" title="${esc(credentialBadge.title)}">${esc(credentialBadge.label)}</span>` : '');
