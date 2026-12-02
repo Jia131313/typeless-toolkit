@@ -879,7 +879,7 @@ async function resetDeviceAndSignIn() {
   let picked = null;
   try { picked = await quotaMonitor.selectBestAccount(null); }
   catch (e) {
-    if (e.code === 'TYPELESS_CLIENT_UNAVAILABLE') throw e;
+    // 客户端校验不可用时额度不可查,按「没有合格账号」处理:照旧重置并停在登录页
     log('[reset] 选号失败:', e.message);
   }
 
@@ -1080,10 +1080,11 @@ const server = http.createServer(async (req, res) => {
       // 首屏优先:?quick=1 只返回本地可得的字段(有效期、快照状态),
       // 不发任何官方接口,页面先据此把卡片画出来,再补一次完整状态。
       const quick = u.searchParams.get('quick') === '1';
-      const remoteUnavailable = !quick && accs.length > 0 && !!C.typelessClientIssue();
+      const clientIssue = !quick && accs.length > 0 ? C.typelessClientIssue() : null;
+      const remoteUnavailable = !!clientIssue;
       let live;
       if (quick || remoteUnavailable) {
-        live = await Promise.all(accs.map(acc => liveStatus(acc, { staticOnly: true, remoteUnavailable })));
+        live = await Promise.all(accs.map(acc => liveStatus(acc, { staticOnly: true, remoteUnavailable, clientError: clientIssue })));
       } else {
         // 上游 c5f784f:限制状态查询并发，避免账号多时瞬间启动大量 curl。
         live = new Array(accs.length);
@@ -1243,7 +1244,6 @@ const server = http.createServer(async (req, res) => {
     }
     // 重置设备标识并按额度规则自动登录一个合格账号(权限与维护页)
     if (m === 'POST' && p === '/api/reset-device-and-sign-in') {
-      C.requireTypelessClient();
       // 重置前尽量保存当前号快照
       try {
         const cur = detectCurrentAccountFromFile();
@@ -1262,7 +1262,6 @@ const server = http.createServer(async (req, res) => {
             : '设备标识已重置；按当前额度规则没有符合条件的账号，已停在登录页',
         });
       } catch (error) {
-        if (error.code === 'TYPELESS_CLIENT_UNAVAILABLE') throw error;
         return send(res, 500, { status: 'FAIL', msg: '重置设备后自动登录失败：' + (error.message || error) });
       }
     }
@@ -1408,6 +1407,7 @@ const server = http.createServer(async (req, res) => {
       const methods = new Set([
         'set_theme',
         'save_account_bundle',
+        'save_dictionary',
         'open_privacy_settings',
         'reset_privacy_permissions',
         'open_toolkit_update_file',

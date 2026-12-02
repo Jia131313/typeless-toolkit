@@ -109,19 +109,23 @@ fn dispatch(context: &BrokerContext, method: &str, params: &Value) -> Result<Val
             "capabilities": { "mac_app_swap": true }
         })),
         "set_theme" => macos::set_theme(&context.app, params),
-        "save_account_bundle" => {
+        "save_account_bundle" | "save_dictionary" => {
+            let (kind, title, file_type, extension) = match method {
+                "save_dictionary" => ("词库", "导出词库", "文本文档", "txt"),
+                _ => ("备份", "导出备份", "JSON 备份", "json"),
+            };
             let filename = params["filename"].as_str().ok_or_else(|| HostError {
-                code: "INVALID_ARGUMENT".into(), message: "缺少备份文件名".into(), phase: None,
+                code: "INVALID_ARGUMENT".into(), message: format!("缺少{kind}文件名"), phase: None,
             })?;
             let content = params["content"].as_str().ok_or_else(|| HostError {
-                code: "INVALID_ARGUMENT".into(), message: "缺少备份内容".into(), phase: None,
+                code: "INVALID_ARGUMENT".into(), message: format!("缺少{kind}内容"), phase: None,
             })?;
-            let Some(path) = rfd::FileDialog::new().set_title("导出备份")
-                .set_file_name(filename).add_filter("JSON 备份", &["json"]).save_file() else {
+            let Some(path) = rfd::FileDialog::new().set_title(title)
+                .set_file_name(filename).add_filter(file_type, &[extension]).save_file() else {
                 return Ok(json!({ "saved": false }));
             };
             std::fs::write(&path, content).map_err(|error| HostError {
-                code: "SAVE_ERROR".into(), message: format!("无法保存备份：{error}"), phase: None,
+                code: "SAVE_ERROR".into(), message: format!("无法保存{kind}：{error}"), phase: None,
             })?;
             Ok(json!({ "saved": true }))
         }

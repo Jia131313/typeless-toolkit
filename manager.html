@@ -995,7 +995,8 @@ async function apiTimed(p,opt={},timeoutMs=30000){
   finally{ clearTimeout(timer); }
 }
 let accountsRequestId = 0;
-let ACCOUNTS = [], CUR_ID = null, curDetail = null, curWords = [], captureBusy = false, currentBusy = false;
+let ACCOUNTS = [], CUR_ID = null, curDetail = null, curWords = null, captureBusy = false, currentBusy = false;
+let dictionaryRequestId = 0;
 const SELECTED = new Set();
 let renderedAccountIds = [];
 let DICT_SYNC_STATUS = null, MASTER_ORIGINAL = [];
@@ -1402,13 +1403,13 @@ function summarizeQuota(accounts){
 }
 function renderStats(){
   const n=ACCOUNTS.length;
-  const valid=ACCOUNTS.filter(a=>a.live?.token_valid!==false).length;
+  const valid=ACCOUNTS.filter(a=>a.live?.token_valid===true).length;
+  const invalid=ACCOUNTS.filter(a=>a.live?.token_valid===false).length;
+  const credentialCountsKnown=valid+invalid===n;
   const {used,limit:lim,remaining,known}=summarizeQuota(ACCOUNTS);
-  const credentialUnknown=ACCOUNTS.filter(a=>a.live?.token_valid===null).length;
+  const dict=ACCOUNTS.map(a=>a.live?.dict_count).filter(Number.isFinite);
   const saved=ACCOUNTS.map(a=>a.live?.usage?.mins_saved).filter(Number.isFinite);
-  const savedMinutes=saved.length ? nfmt(Math.round(saved.reduce((total, value)=>total+value,0))) : '—';
-  const rp=pct(used,lim);
-  document.getElementById('stats').innerHTML=i18nText("ui.6102f301072b","\n    <div class=\"stat\">{p0}<div class=\"stat-content\"><div class=\"k\">账号</div><div class=\"v\">{p1}</div><div class=\"foot\">有效 {p2} · 失效 {p3}</div></div></div>\n    <div class=\"stat\">{p4}<div class=\"stat-content\"><div class=\"k\">本周额度</div><div class=\"v\">{p5} <small class=\"stat-limit\">/ {p6}</small></div><div class=\"foot\">{p7}{p8}</div></div></div>\n    <div class=\"stat\">{p9}<div class=\"stat-content\"><div class=\"k\">词库合计</div><div class=\"v\">{p10}</div><div class=\"foot\">各账号合计</div></div></div>\n    <div class=\"stat\">{p11}<div class=\"stat-content\"><div class=\"k\">累计节省</div><div class=\"v\">{p12} <small>分钟</small></div><div class=\"foot\">全部账号听写</div></div></div>",[uiIcon('user'),n,credentialUnknown?'—':valid,credentialUnknown?'—':n-valid,uiIcon('chart'),known?nfmt(used):'—',known?nfmt(lim):'—',known?i18nText("ui.d532901a892d","已知额度剩 ")+nfmt(remaining)+i18nText("ui.9f8ba62c5d1a"," 字"):i18nText("ui.b33315080b04","额度未知"),known<n?' · '+(n-known)+i18nText("ui.cbea1193f00e"," 个未知"):'',uiIcon('book'),'—',uiIcon('clock'),savedMinutes]);
+  document.getElementById('stats').innerHTML=i18nText("ui.6102f301072b","\n    <div class=\"stat\">{p0}<div class=\"stat-content\"><div class=\"k\">账号</div><div class=\"v\">{p1}</div><div class=\"foot\">有效 {p2} · 失效 {p3}</div></div></div>\n    <div class=\"stat\">{p4}<div class=\"stat-content\"><div class=\"k\">本周额度</div><div class=\"v\">{p5} <small class=\"stat-limit\">/ {p6}</small></div><div class=\"foot\">{p7}{p8}</div></div></div>\n    <div class=\"stat\">{p9}<div class=\"stat-content\"><div class=\"k\">词库合计</div><div class=\"v\">{p10}</div><div class=\"foot\">各账号合计</div></div></div>\n    <div class=\"stat\">{p11}<div class=\"stat-content\"><div class=\"k\">累计节省</div><div class=\"v\">{p12} <small>分钟</small></div><div class=\"foot\">全部账号听写</div></div></div>",[uiIcon('user'),n,credentialCountsKnown?valid:'—',credentialCountsKnown?invalid:'—',uiIcon('chart'),known?nfmt(used):'—',known?nfmt(lim):'—',known?i18nText("ui.d532901a892d","已知额度剩 ")+nfmt(remaining)+i18nText("ui.9f8ba62c5d1a"," 字"):i18nText("ui.b33315080b04","额度未知"),known<n?' · '+(n-known)+i18nText("ui.cbea1193f00e"," 个未知"):'',uiIcon('book'),dict.length===n?nfmt(dict.reduce((total,count)=>total+count,0)):'—',uiIcon('clock'),saved.length===n?nfmt(Math.round(saved.reduce((total,minutes)=>total+minutes,0))):'—']);
   document.getElementById('settingsAccountCount').textContent=n+i18nText("ui.6ee50f2dfa57"," 个");
   updateDictionaryStat();
 }
@@ -1633,21 +1634,15 @@ async function openDetail(id){
   openModal('detailMask');
   selTab(document.querySelector('#detailMask .tab'),'dict');
   renderUsage(a); renderPersonal(a);
-  document.getElementById('wordList').innerHTML=i18nText("ui.1a8e887b0ceb","<div class=\"empty\" style=\"padding:20px\">加载词库中…</div>");
-  const r=await api('/api/accounts/'+encodeURIComponent(id)+'/dictionary');
-  if(r.status!=='OK'){
-    curWords=[];
-    document.getElementById('wordList').innerHTML='<div class="empty" style="padding:20px;color:var(--err)">'+esc(r.msg||i18nText("ui.e8cd5537aada","词库读取失败"))+'</div>';
-    return;
-  }
-  curWords = r.data?.words||[];
-  document.getElementById('dictSearch').value=''; renderDict();
+  document.getElementById('dictSearch').value='';
+  await refreshDict();
 }
 function selTab(el,tab){
   el.parentNode.querySelectorAll('.tab').forEach(t=>t.classList.remove('on')); el.classList.add('on');
   ['dict','usage','personal'].forEach(t=>document.getElementById('tab-'+t).style.display = t===tab?'block':'none');
 }
 function renderDict(){
+  if(curWords===null) return;
   const q=(document.getElementById('dictSearch').value||'').trim().toLowerCase();
   const ws=curWords.filter(w=>!q||(w.term||'').toLowerCase().includes(q));
   document.getElementById('wordList').innerHTML = ws.length? ws.map(w=>i18nText("ui.4cefeec484c7","<div class=\"word\">\n    <span class=\"t\">{p0}</span>\n    <span class=\"meta\"><span class=\"pill {p1}\">{p2}</span>{p3}<span class=\"del\" onclick=\"delWord('{p4}')\">删除</span></span>\n  </div>",[esc(w.term),w.auto?'auto':'',w.auto?i18nText("ui.4afad877551a","自动"):i18nText("ui.2a4a4de8068b","手动"),esc(w.lang||''),esc(w.term)])).join('') : '<div class="empty" style="padding:24px">'+(q?i18nText("ui.c6e05af84cac","无匹配词条"):i18nText("ui.c43df9dae56c","词库为空"))+'</div>';
@@ -1666,24 +1661,69 @@ function renderPersonal(a){
   document.getElementById('tab-personal').innerHTML=i18nText("ui.347bb950e668","<div style=\"text-align:center\">\n    <div class=\"ring\" style=\"--p:{p0}\"><span>{p1}%</span></div>\n    <div style=\"color:var(--sub);font-size:13px\">个性化学习进度</div>\n    <div style=\"font-size:13px;margin-top:8px\">{p2} · {p3} 个学习类别</div>\n  </div>",[Math.round(ratio*100),Math.round(ratio*100),p.enabled?i18nText("ui.f17ae31e9ab3","✅ 已启用"):i18nText("ui.04737a4a2b10","⭕ 未启用"),(p.category_stats||[]).length]);
 }
 async function refreshDict(){
-  const d=await api('/api/accounts/'+encodeURIComponent(curDetail.user_id)+'/dictionary');
-  if(d.status!=='OK'){
-    document.getElementById('wordList').innerHTML='<div class="empty" style="padding:20px;color:var(--err)">'+esc(d.msg||i18nText("ui.e8cd5537aada","词库读取失败"))+'</div>';
-    return;
+  const requestId=++dictionaryRequestId;
+  const search=document.getElementById('dictSearch');
+  const list=document.getElementById('wordList');
+  const failure=i18nText("ui.e8cd5537aada","词库读取失败");
+  curWords=null;
+  search.disabled=true;
+  list.innerHTML=i18nText("ui.1a8e887b0ceb","<div class=\"empty\" style=\"padding:20px\">加载词库中…</div>");
+  try{
+    const result=await api('/api/accounts/'+encodeURIComponent(curDetail.user_id)+'/dictionary');
+    if(result.status!=='OK') throw new Error(result.msg||failure);
+    if(requestId!==dictionaryRequestId) return;
+    curWords=result.data.words;
+    search.disabled=false;
+    renderDict();
+  }catch(error){
+    if(requestId!==dictionaryRequestId) return;
+    list.innerHTML='<div class="empty" style="padding:20px;color:var(--err)">'+esc(error.message||failure)+'</div>';
   }
-  curWords=d.data?.words||[]; renderDict();
 }
 async function addWord(){
-  const t=document.getElementById('wordInput').value.trim(); if(!t||!curDetail) return;
-  const r=await api('/api/accounts/'+encodeURIComponent(curDetail.user_id)+'/word',{method:'POST',body:JSON.stringify({term:t})});
-  if(r.status==='OK'){ toast(i18nText("ui.6f908e603cbe","已添加，后台会自动对齐其他账号"),'ok'); document.getElementById('wordInput').value=''; refreshDict(); refreshDictionarySyncStatus(); } else toast(r.error_code==='TYPELESS_CLIENT_UNAVAILABLE'?r.msg:i18nText("ui.3e3c8068bb0e","失败"),'err');
+  const account=curDetail;
+  const input=document.getElementById('wordInput');
+  const term=input.value.trim(); if(!term||!account) return;
+  const r=await api('/api/accounts/'+encodeURIComponent(account.user_id)+'/word',{method:'POST',body:JSON.stringify({term})});
+  if(r.status==='OK'){
+    toast(i18nText("ui.6f908e603cbe","已添加，后台会自动对齐其他账号"),'ok');
+    if(curDetail?.user_id===account.user_id){
+      if(input.value.trim()===term) input.value='';
+      refreshDict();
+    }
+    refreshDictionarySyncStatus();
+  }else toast(i18nText("ui.3e3c8068bb0e","失败"),'err');
 }
 async function delWord(term){
-  if(!curDetail) return; if(!await appConfirm(i18nText("ui.5df8a7e91ec7","删除「")+term+i18nText("ui.e4e19f6df849","」?\n\n这是明确的同步删除：它会从主词库移除，并在后台从其他已管理账号中一并删除。"))) return;
-  const r=await api('/api/accounts/'+encodeURIComponent(curDetail.user_id)+'/word?term='+encodeURIComponent(term),{method:'DELETE'});
-  if(r.status==='OK'){ toast(r.msg||i18nText("ui.180b64502641","已删除，后台会同步到其他账号"),'ok'); curWords=curWords.filter(w=>w.term!==term); renderDict(); refreshDictionarySyncStatus(); } else toast(r.error_code==='TYPELESS_CLIENT_UNAVAILABLE'?r.msg:i18nText("ui.3e3c8068bb0e","失败"),'err');
+  const account=curDetail;
+  if(!account) return; if(!await appConfirm(i18nText("ui.5df8a7e91ec7","删除「")+term+i18nText("ui.e4e19f6df849","」?\n\n这是明确的同步删除：它会从主词库移除，并在后台从其他已管理账号中一并删除。"))) return;
+  const r=await api('/api/accounts/'+encodeURIComponent(account.user_id)+'/word?term='+encodeURIComponent(term),{method:'DELETE'});
+  if(r.status==='OK'){
+    toast(r.msg||i18nText("ui.180b64502641","已删除，后台会同步到其他账号"),'ok');
+    if(curDetail?.user_id===account.user_id){
+      if(curWords===null) refreshDict();
+      else { curWords=curWords.filter(w=>w.term!==term); renderDict(); }
+    }
+    refreshDictionarySyncStatus();
+  }else toast(i18nText("ui.3e3c8068bb0e","失败"),'err');
 }
-function exportDict(){ if(!curDetail) return; window.location.href='/api/accounts/'+encodeURIComponent(curDetail.user_id)+'/dictionary/export'; }
+async function exportDict(){
+  if(!curDetail) return;
+  try{
+    const response=await fetch('/api/accounts/'+encodeURIComponent(curDetail.user_id)+'/dictionary/export');
+    if(!response.ok){ const error=await response.json(); throw new Error(error.msg||i18nText("ui.e8cd5537aada","词库读取失败")); }
+    const filename=decodeURIComponent(response.headers.get('Content-Disposition').match(/filename="([^"]+)"/)[1]);
+    if(ENV_INFO?.desktop_host==='tauri'){
+      const content='\uFEFF'+await response.text();
+      await desktopHost('save_dictionary',{filename,content});
+    }else{
+      const url=URL.createObjectURL(await response.blob());
+      const link=document.createElement('a'); link.href=url; link.download=filename;
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }
+  }catch(error){ toast(i18nText("ui.38ab58387065","导出失败：")+error.message,'err'); }
+}
 function syncTime(value){
   if(!value) return i18nText("ui.922965a555f4","尚未");
   const d=new Date(value);

@@ -300,6 +300,7 @@ test('live status refreshes credentials before every account API request', async
   const result = await status(account);
   assert.equal(result.token_valid, true);
   assert.equal(result.credential_state, 'ready');
+  assert.equal(result.dict_count, 0);
   assert.equal(result.access_exp, tokenExpiryMs(fresh));
   assert.equal(result.credential_exp, tokenExpiryMs(refresh));
   assert.deepEqual(seenTokens, [fresh, fresh, fresh, fresh]);
@@ -314,6 +315,22 @@ test('live status distinguishes refresh failures from permanent expiry', async (
 
   assert.equal((await makeStatus('network unavailable')).credential_state, 'refresh_error');
   assert.equal((await makeStatus('refresh token 已过期')).credential_state, 'expired');
+});
+
+test('an unavailable client leaves account credentials and remote values unknown', async () => {
+  const status = createLiveStatus({
+    nowFn: () => NOW_MS,
+    ensureAccessTokenFn: async () => assert.fail('client failure must not refresh the credential'),
+    curlApiFn: async () => assert.fail('client failure must not query account data'),
+  });
+  const result = await status({ user_id: 'user-1', refresh_token: refreshToken('user-1') }, {
+    clientError: 'Typeless 客户端校验不可用',
+  });
+  assert.equal(result.credential_state, 'api_error');
+  assert.equal(result.token_valid, null);
+  assert.equal(result.dict_count, null);
+  assert.equal(result.usage, null);
+  assert.equal(result.credential_exp, tokenExpiryMs(refreshToken('user-1')));
 });
 
 test('builds a Typeless auth:login payload from a matching refresh credential', () => {
