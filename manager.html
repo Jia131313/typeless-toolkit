@@ -1590,6 +1590,33 @@ function accountRoleBadge(live,savedRole){
   const title=end&&!Number.isNaN(end.getTime())?i18nText("ui.00904398582a","Pro 试用到期：")+end.toLocaleString():'';
   return {label:labels.join(' / ')||i18nText("ui.8e725ad94921","套餐未返回"),className:roles.some(role=>role?.name==='pro_trial'||role?.name==='pro')?'pro':roles.some(role=>role?.name==='free')?'free':'',title};
 }
+function proTrialBadge(live,nowMs){
+  if(!live||live.loading) return null;
+  const broken=['expired','refresh_error'].includes(live.credential_state);
+  if(live.token_valid===false && !broken) return null;
+  const roles=Array.isArray(live.user_info?.roles)?live.user_info.roles:[];
+  if(roles.some(role=>role?.name==='pro')) return null;
+  const expiry=roles.find(role=>role?.name==='pro_trial'&&role.exp_time)?.exp_time;
+  if(!expiry) return null;
+  const end=new Date(expiry);
+  if(Number.isNaN(end.getTime())) return null;
+  const title=i18nText("ui.00904398582a","Pro 试用到期：")+end.toLocaleString();
+  const now=Number.isFinite(nowMs)?nowMs:Date.now();
+  const remainingMs=end.getTime()-now;
+  if(remainingMs<=0){
+    return {label:i18nText("ui.pro_trial_expired","试用已到期"),className:'warn',title};
+  }
+  if(remainingMs<86400000){
+    const hours=Math.max(1,Math.floor(remainingMs/3600000));
+    return {label:i18nText("ui.pro_trial_hours_left","剩余 {p0} 小时",[hours]),className:'warn',title};
+  }
+  const days=Math.floor(remainingMs/86400000);
+  return {
+    label:i18nText("ui.pro_trial_days_left","剩余 {p0} 天",[days]),
+    className:remainingMs<=3*86400000?'warn':'mut',
+    title,
+  };
+}
 
 function render(){
   if (typeof SELECTED !== 'undefined') {
@@ -1631,8 +1658,10 @@ function render(){
     const ini=(a.nickname||a.email||'?').trim().charAt(0).toUpperCase();
     const cloudOnly=!!a.cloud_only && !a.has_snapshot;
     const roleBadge=accountRoleBadge(live,live.saved_role||'');
-    // 徽章区:原有套餐/状态徽章 + 凭据失效徽章
+    const trialBadge=typeof proTrialBadge==='function'?proTrialBadge(live):null;
+    // 徽章区:原有套餐/状态徽章 + Pro 试用倒计时徽章 + 凭据失效徽章
     const badges = `<span class="badge ${roleBadge.className}" title="${esc(roleBadge.title)}">${esc(roleBadge.label)}</span>`
+      + (trialBadge ? `<span class="badge ${trialBadge.className}" title="${esc(trialBadge.title)}">${esc(trialBadge.label)}</span>` : '')
       + (credentialBadge ? `<span class="badge ${credentialBadge.className}" title="${esc(credentialBadge.title)}">${esc(credentialBadge.label)}</span>` : '');
     const picked=typeof SELECTED!=='undefined' && SELECTED.has(a.user_id);
     const selectedClass=[a.user_id===CUR_ID?'active':'',picked?'selected':''].filter(Boolean).join(' ');

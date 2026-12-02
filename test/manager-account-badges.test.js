@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const I18N = require('../lib/i18n');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'manager.html'), 'utf8');
-const names = ['accountIsBroken', 'liveErrorText', 'apiFailureText', 'accountRoleBadge'];
+const names = ['accountIsBroken', 'liveErrorText', 'apiFailureText', 'accountRoleBadge', 'proTrialBadge'];
 const functions = names.map(name => {
   const match = html.match(new RegExp(`function ${name}\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}`));
   assert.ok(match, `missing ${name}`);
@@ -61,4 +61,41 @@ test('加词删词失败时展示后端原因而不是只有「失败」', () =>
   const zh = harness('zh-CN');
   assert.equal(zh.apiFailureText({ status: 'FAIL', msg: '词条已存在' }), '词条已存在');
   assert.match(zh.apiFailureText({ error_code: 'TYPELESS_CLIENT_UNAVAILABLE' }), /客户端校验/);
+});
+
+test('Pro 试用账号展示剩余天数与临期预警徽章，正式 Pro 与免费版不显示', () => {
+  const zh = harness('zh-CN');
+  const en = harness('en');
+  const now = Date.parse('2026-12-02T14:00:00Z');
+  const trialLive = exp => ({ user_info: { roles: [{ name: 'pro_trial', exp_time: exp }] } });
+
+  const fiveDays = zh.proTrialBadge(trialLive('2026-12-07T20:00:00Z'), now);
+  assert.equal(fiveDays.label, '剩余 5 天');
+  assert.equal(fiveDays.className, 'mut');
+  assert.match(fiveDays.title, /^Pro 试用到期：/);
+
+  const twoDays = zh.proTrialBadge(trialLive('2026-12-04T20:00:00Z'), now);
+  assert.equal(twoDays.label, '剩余 2 天');
+  assert.equal(twoDays.className, 'warn');
+
+  const fiveHours = zh.proTrialBadge(trialLive('2026-12-02T19:30:00Z'), now);
+  assert.equal(fiveHours.label, '剩余 5 小时');
+  assert.equal(fiveHours.className, 'warn');
+
+  const underHour = zh.proTrialBadge(trialLive('2026-12-02T14:20:00Z'), now);
+  assert.equal(underHour.label, '剩余 1 小时');
+  assert.equal(underHour.className, 'warn');
+
+  const expired = zh.proTrialBadge(trialLive('2026-12-02T13:59:00Z'), now);
+  assert.equal(expired.label, '试用已到期');
+  assert.equal(expired.className, 'warn');
+
+  assert.equal(en.proTrialBadge(trialLive('2026-12-04T20:00:00Z'), now).label, '2d left');
+  assert.equal(en.proTrialBadge(trialLive('2026-12-02T19:30:00Z'), now).label, '5h left');
+  assert.equal(en.proTrialBadge(trialLive('2026-12-02T13:59:00Z'), now).label, 'Trial ended');
+
+  assert.equal(zh.proTrialBadge({ user_info: { roles: [{ name: 'free', exp_time: '2028-11-01T00:00:00Z' }] } }, now), null);
+  assert.equal(zh.proTrialBadge({ user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-01T00:00:00Z' }, { name: 'pro' }] } }, now), null);
+  assert.equal(zh.proTrialBadge({ loading: true, user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-04T20:00:00Z' }] } }, now), null);
+  assert.equal(zh.proTrialBadge({ token_valid: false, user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-04T20:00:00Z' }] } }, now), null);
 });

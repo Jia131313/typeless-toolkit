@@ -1259,5 +1259,8 @@
   "ui.a10100000003": "Ajouter {p0} et supprimer {p1} termes. Les suppressions seront synchronisées sur tous les comptes gérés.\n\nÀ supprimer :\n{p2}{p3}",
   "ui.a10100000004": "{p0} termes au total",
   "ui.a10100000005": "{p0} termes en double fusionnés ; la synchronisation se poursuivra en arrière-plan",
-  "ui.a10100000007": "Raison inconnue"
+  "ui.a10100000007": "Raison inconnue",
+  "ui.pro_trial_days_left": "{p0} j restants",
+  "ui.pro_trial_hours_left": "{p0} h restantes",
+  "ui.pro_trial_expired": "Essai terminé"
 }

@@ -1259,5 +1259,8 @@
   "ui.a10100000003": "Add {p0} and delete {p1} terms. Deletions will sync to all managed accounts.\n\nTo delete:\n{p2}{p3}",
   "ui.a10100000004": "{p0} terms in total",
   "ui.a10100000005": "Merged {p0} duplicate terms; alignment will run in the background",
-  "ui.a10100000007": "Unknown reason"
+  "ui.a10100000007": "Unknown reason",
+  "ui.pro_trial_days_left": "{p0}d left",
+  "ui.pro_trial_hours_left": "{p0}h left",
+  "ui.pro_trial_expired": "Trial ended"
 }
