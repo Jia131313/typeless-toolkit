@@ -157,3 +157,26 @@ test('全部候选都被服务端拒绝时,选号结果标明额度不可查而�
   assert.equal(mixedResult.__none, true);
   assert.equal(mixedResult.client_unavailable, false);
 });
+
+test('备用账号扫描中被服务端拒绝时不发布基于部分数据的推荐', async () => {
+  const clientRejected = () => {
+    const error = new Error('官方接口不支持当前客户端，无法查询额度。');
+    error.code = 'CLIENT_UNSUPPORTED';
+    return error;
+  };
+  const h = harness({ fetchQuota: async account => {
+    if (account.user_id === 'b') throw clientRejected();
+    return parseQuota({ week_word_usage_value: account.user_id === 'a' ? 1850 : 100, week_word_usage_limit: 2000 });
+  } });
+  const state = await h.monitor.run();
+  assert.equal(state.candidate, null, '部分账号额度不可读时不能推荐切换');
+  assert.match(state.message, /服务端拒绝读取/);
+  assert.equal(state.auto, null);
+});
+
+test('备用账号全部可读时仍正常推荐', async () => {
+  const h = harness();
+  const state = await h.monitor.run();
+  assert.ok(state.candidate, '完整数据下应照常给出候选');
+  assert.equal(state.candidate.user_id, 'b');
+});

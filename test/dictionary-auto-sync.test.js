@@ -163,3 +163,37 @@ test('client incompatibility hides old alignment, retains local counts and resum
   assert.equal(restored.status.summary.master_count, 2);
   assert.equal(calls, 2);
 });
+
+test('任务中途失去客户端校验时,手动结果与状态轮询口径一致', async () => {
+  let issue = null;
+  const controller = createDictionarySyncController(async () => {
+    issue = '当前 Typeless 版本暂不支持客户端校验，词库同步已暂停';
+    throw new Error('sync aborted');
+  }, { getClientIssue: () => issue, localMasterCount: () => 0 });
+
+  const result = await controller.run();
+  assert.equal(result.ok, false);
+  assert.equal(result.status.state, 'unavailable');
+  assert.equal(controller.status().state, 'unavailable', '手动结果与轮询不能给出两种口径');
+  assert.equal(controller.status().msg, issue);
+});
+
+test('任务被服务端拒绝客户端时同样报不可用,而不是普通失败', async () => {
+  const rejected = new Error('官方接口不支持当前客户端');
+  rejected.code = 'CLIENT_UNSUPPORTED';
+  const controller = createDictionarySyncController(async () => { throw rejected; },
+    { getClientIssue: () => null, localMasterCount: () => 0 });
+
+  const result = await controller.run();
+  assert.equal(result.ok, false);
+  assert.equal(result.status.state, 'unavailable');
+  assert.equal(controller.status().state, 'unavailable');
+});
+
+test('普通同步失败仍报 error,不会被误标成不可用', async () => {
+  const controller = createDictionarySyncController(async () => { throw new Error('network down'); },
+    { getClientIssue: () => null, localMasterCount: () => 0 });
+  const result = await controller.run();
+  assert.equal(result.status.state, 'error');
+  assert.equal(controller.status().state, 'error');
+});

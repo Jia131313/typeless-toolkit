@@ -151,6 +151,14 @@ function scheduleAccountSync(reason, delay = 800) {
   accountSyncTimer.unref();
 }
 
+// 服务端拒绝客户端(20006)与本地校验不可用对用户是同一件事:词库同步暂停
+const CLIENT_REJECTION_TEXT = /20006|not supported\.?\s*Please use the official/i;
+function isClientRejectionError(error) {
+  if (!error) return false;
+  if (error.code === 'CLIENT_UNSUPPORTED' || error.code === 'TYPELESS_CLIENT_UNAVAILABLE') return true;
+  return CLIENT_REJECTION_TEXT.test(String(error.message || ''));
+}
+
 function createDictionarySyncController(syncFn, opts = {}) {
   const intervalMs = opts.intervalMs || AUTO_SYNC_INTERVAL_MS;
   const startupDelayMs = opts.startupDelayMs ?? AUTO_SYNC_STARTUP_DELAY_MS;
@@ -267,11 +275,20 @@ function createDictionarySyncController(syncFn, opts = {}) {
         };
         return { ok, result, status: snapshot() };
       } catch (error) {
+        const finishedAt = iso(now());
+        // 本地校验刚失效、或任务中途被服务端拒绝:统一报「不可用」,
+        // 否则手动请求会显示 error 而状态轮询显示 unavailable,同一次失败两种口径。
+        const issue = getClientIssue()
+          || (isClientRejectionError(error) ? '当前 Typeless 版本暂不支持客户端校验，词库同步已暂停' : null);
+        if (issue) {
+          state = { ...unavailable(issue), running: false, last_finished_at: finishedAt };
+          return { ok: false, error: issue, status: snapshot() };
+        }
         state = {
           ...state,
           state: 'error',
           running: false,
-          last_finished_at: iso(now()),
+          last_finished_at: finishedAt,
           error: error.message || String(error),
           failures: [],
           msg: '自动对齐失败，将在下次检查时重试',
