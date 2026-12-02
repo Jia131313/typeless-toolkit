@@ -24,7 +24,7 @@
 
 ## 项目介绍
 
-Typeless 工具集是运行在自己电脑上的桌面管理器，适合需要在多个 Typeless 账号之间切换、维护个人词库，或迁移账号资料的用户。它复用一个本地 Node.js 后端和管理页面：Windows 使用 WebView2 独立窗口与托盘，macOS 使用 Tauri 2 与系统 WKWebView。Linux 暂未适配。
+Typeless 工具集是运行在自己电脑上的桌面管理器，适合需要在多个 Typeless 账号之间切换、维护个人词库，或迁移账号资料的用户。它复用一个本地 Node.js 后端和管理页面：Windows 使用 WebView2 独立窗口与托盘，macOS 使用 Tauri 2 与系统 WKWebView，Linux 可直接从源码运行本地管理页面（详见[Linux 适配](docs/platform.md#linux-适配)）。
 
 | 能力 | 可以做什么 |
 | --- | --- |

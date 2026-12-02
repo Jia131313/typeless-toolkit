@@ -29,7 +29,7 @@ const { createToolkitUpdateController } = require('./lib/toolkit-update');
 // 隔离浏览器登录：注册向导用独立 profile 打开登录页，避开主浏览器的旧账号登录态
 const browserLogin = require('./lib/browser-login');
 const {
-  config, ROOT, TYPELESS_EXE, USERDATA_DIR, ASAR_PATH, IS_MAC,
+  config, ROOT, TYPELESS_EXE, USERDATA_DIR, ASAR_PATH, IS_MAC, IS_LINUX,
   readAccounts, writeAccounts, readCurrentUser,
   saveSnapshot, restoreSnapshot, hasSnapshot, hasValidSnapshot, inspectSnapshot,
   killTypeless, stopTypelessForFileWrite, launchTypeless, withSilentLaunch, isTypelessRunning, resetDevice, clearDeviceIdentity, clearLoginResidue,
@@ -43,7 +43,7 @@ const {
   ensureAccountAccessToken, activateAccountOnDevice,
   fetchAllWords, dictToText, backupData, envInfo,
   liveStatus, syncAccount, syncAllAccounts,
-  paywallStatus, patchPaywall,
+  paywallStatus, patchPaywall, isPaywallWritable,
   skipOnboarding, checkOnboardingStatus, detectCurrentAccountFromFile,
   applyOnboardingCompleteToLiveFiles, healOnboardingAfterRestore,
   finishNewAccountWizard,
@@ -591,6 +591,11 @@ async function runPaywallPatchTransaction({ reason = 'manual' } = {}) {
       error.code = 'PAYWALL_UNSUPPORTED';
       throw error;
     }
+    if (IS_LINUX && !isPaywallWritable()) {
+      const error = new Error('Linux 系统目录只读，普通用户无法直接打弹窗补丁；不影响多账号切换与词库同步');
+      error.code = 'PAYWALL_UNSUPPORTED';
+      throw error;
+    }
 
     // macOS 保持原有关闭方式；Windows 在 try 内等到 Typeless.exe 真正可写，失败时也能走恢复与重启。
     if (IS_MAC) { killTypeless(); await sleep(1500); }
@@ -712,7 +717,7 @@ async function runPaywallPatchTransaction({ reason = 'manual' } = {}) {
     if (operationError) {
       const diagnosticLog = writeDiagnosticLog('paywall-patch-failure', {
         timestamp: new Date().toISOString(),
-        platform: IS_MAC ? 'macos' : 'windows',
+        platform: IS_MAC ? 'macos' : (IS_LINUX ? 'linux' : 'windows'),
         phase: operationPhase,
         error: operationError.message,
         rollback_error: rollbackError ? rollbackError.message : null,
@@ -753,9 +758,10 @@ const paywallMaintenance = createPaywallMaintenanceController(
   paywallStatus,
   runPaywallPatchTransaction,
   isTypelessRunning,
-  // macOS 源码模式由 Terminal/Node 承担 TCC 身份，不能替打包后的工具集申请 App 管理。
+  // macOS 源码模式由 Terminal/Node 承担 TCC 身份，不能替打包后的工具集申请 App 管理；
+  // Linux 系统目录（如 /opt/Typeless）通常只读，仅在可写安装目录时启用自动弹窗维护。
   {
-    automaticEnabled: !IS_MAC || tauriHost.available,
+    automaticEnabled: (!IS_MAC || tauriHost.available) && (!IS_LINUX || isPaywallWritable()),
     // 定期检查先比较元数据；Typeless 程序未变化时不复制和解析整个 app.asar。
     fingerprintFn: () => {
       const stat = fs.statSync(ASAR_PATH);
@@ -951,7 +957,7 @@ const toolkitBackendOwned = tauriHost.available || (
   path.resolve(runtimeOptions.installDir || process.env.TYPELESS_TOOLKIT_INSTALL_DIR || '') === path.resolve(C.CODE_DIR, '..')
 );
 const toolkitUpdate = createToolkitUpdateController({
-  platform: IS_MAC ? 'darwin' : 'win32',
+  platform: IS_MAC ? 'darwin' : (IS_LINUX ? 'linux' : 'win32'),
   codeRoot: C.CODE_DIR,
   dataRoot: ROOT,
   currentVersion: TOOLKIT_VERSION,
@@ -1844,7 +1850,8 @@ const server = http.createServer(async (req, res) => {
       const dir = path.join(ROOT, 'backups');
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       await new Promise((resolve, reject) => {
-        const child = spawn(IS_MAC ? '/usr/bin/open' : 'explorer.exe', [dir], {
+        const opener = IS_MAC ? '/usr/bin/open' : (IS_LINUX ? 'xdg-open' : 'explorer.exe');
+        const child = spawn(opener, [dir], {
           detached: true,
           stdio: 'ignore',
         });
