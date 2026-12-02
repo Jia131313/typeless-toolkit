@@ -152,21 +152,17 @@ function scheduleAccountSync(reason, delay = 800) {
 }
 
 // 服务端拒绝客户端(20006)与本地校验不可用对用户是同一件事:词库同步暂停。
-// 只认结构化错误码或官方拒绝文案,不能凭裸数字命中(文件路径里出现 20006 不能算)。
-const CLIENT_REJECTION_TEXT = /["']?code["']?\s*[:=]\s*20006\b|This client is not supported|not supported\.?\s*Please use the official/i;
+// 识别规则统一放在 lib/common.js,这里不再维护第二套正则,避免两边漂移。
 const CLIENT_UNAVAILABLE_MSG = '当前 Typeless 版本暂不支持客户端校验，词库同步已暂停';
 function isClientRejectionError(error) {
-  if (!error) return false;
-  if (error.code === 'CLIENT_UNSUPPORTED' || error.code === 'TYPELESS_CLIENT_UNAVAILABLE') return true;
-  return CLIENT_REJECTION_TEXT.test(String(error.message || ''));
+  return Boolean(error) && Boolean(C.clientRejectionCode(error.code, String(error.message || '')));
 }
 /** 同步函数把单账号的失败收进结果行,catch 收不到,需要在这里识别客户端拒绝 */
 function clientRejectionInSyncResult(result) {
   const rows = Array.isArray(result && result.results) ? result.results : [];
   for (const row of rows) {
     if (!row || row.aligned) continue;
-    if (row.error_code === 'CLIENT_UNSUPPORTED' || row.error_code === 'TYPELESS_CLIENT_UNAVAILABLE') return CLIENT_UNAVAILABLE_MSG;
-    if (CLIENT_REJECTION_TEXT.test(String(row.error || row.msg || ''))) return CLIENT_UNAVAILABLE_MSG;
+    if (C.clientRejectionCode(row.error_code, String(row.error || row.msg || ''))) return CLIENT_UNAVAILABLE_MSG;
   }
   return null;
 }
