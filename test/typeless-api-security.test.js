@@ -107,6 +107,53 @@ function fakeRotatedAsar(over) {
 }
 
 /**
+ * 模拟 Typeless 2.14.0 的声明组:仍是「位置序列」形态,但在 HMAC secret 与环境标记
+ * 之间插入了普通字符串 `desktop-main`。
+ *   gr=<hex>           → encrypt/decrypt 的默认口令
+ *   eh=<hex>           → `时间戳+':'+eh` 参与 HMAC-SHA1
+ *   th='desktop-main'  → 与本签名无关的应用标识
+ * 位置对齐会取到 (AES=eh、HMAC=th),两项形态自校验只有 HMAC 会失败,
+ * 必须靠使用位置的语义判定把两个角色纠正回来。
+ */
+function fakeRotated214Bundle(over = {}) {
+  const SHIFT = 210;
+  const DIGITS = [1, 1, 1, 1, 1, 1, 1, 1];
+  const tail = [
+    API_HOST,
+    'https://www.typeless.com',
+    over.env || 'prod',
+    over.vn || FAKE_VN,
+    over.eu || FAKE_EU,
+    'desktop-main',
+    over.version || '2.14.0',
+    over.prefix || 'mac_',
+  ];
+  const pool = tail.concat(DIGITS);
+  const TURNS = DIGITS.reduce((a, b) => a + b, 0);
+  const afterRotate = tail.map((_, i) => i + DIGITS.length);
+  const literal = '[' + pool.map(v => (typeof v === 'number' ? v : `'${v}'`)).join(',') + ']';
+  const idx = k => '0x' + (SHIFT + afterRotate[k]).toString(16);
+  const terms = DIGITS.map((_, i) => `parseInt(D(0x${(SHIFT + i).toString(16)}))/0x1`).join('+');
+  // 两处使用点之间拉开距离,确保语义判定只看各自邻近的用法
+  const filler = '/* ' + '.'.repeat(360) + ' */';
+  return [
+    `const D=_0x9a;`,
+    `(function(p,f){const a=D,b0=p();while(!![]){try{const s=${terms};if(s===f)break;else b0['push'](b0['shift']());}catch(e){b0['push'](b0['shift']());}}}(_0x1f,${TURNS}));`,
+    `function _0x1f(){const t=${literal};return t;}`,
+    `function _0x9a(i){const t=_0x1f();return t[i-0xd2];}`,
+    `const gr=D(${idx(3)}),eh=D(${idx(4)}),th=D(${idx(5)}),fr=D(${idx(2)}),Qa=fr!=='prod',ks=D(${idx(6)}),sr=D(${idx(7)});`,
+    filler,
+    `const vr=(v,k=gr)=>_0x14b9ed['encrypt'](JSON['stringify'](v),k)['toString']();`,
+    filler,
+    `const sign=(ts)=>ts+':'+eh;`,
+  ].join('\n');
+}
+
+function fakeRotated214Asar(over) {
+  return buildAsar({ '/dist/main/index.js': fakeRotated214Bundle(over) });
+}
+
+/**
  * 模拟 Typeless 2.8.1 的真实形态:旋转池 + 声明组不再匹配 legacy/inlined,
  * 且连 `encrypt` 这类语义标记本身也收进了字符串池。此时只有先把
  * `D(0xHEX)` 展开成字面量,才可能从使用点区分 AES 口令与 HMAC secret。
@@ -366,6 +413,17 @@ test('2.8.0 环境标识不是 prod 时拒绝返回密钥', () => {
 
 test('2.8.0 密钥形态不合法时拒绝返回', () => {
   assert.throws(() => extractSignatureKeys(fakeRotatedAsar({ vn: 'not-a-hex' })), /不合法|未能定位/);
+});
+
+// 回归:2.14.0 在声明组中间插入 desktop-main,位置序列整体错位一位
+test('2.14.0 声明组插入非密钥项时按使用位置纠正 AES/HMAC 角色', () => {
+  const keys = extractSignatureKeys(fakeRotated214Asar());
+  assert.equal(keys.aesPassphrase, FAKE_VN);
+  assert.equal(keys.hmacSecret, FAKE_EU);
+  assert.equal(keys.format, 'semantic-fallback');
+  assert.equal(keys.appVersion, '2.14.0');
+  assert.equal(keys.platformPrefix, 'mac_');
+  assert.equal(keys.xEnv, 'prod');
 });
 
 // 回归:2.8.1 把字面量整体收进旋转池,语义标记必须先展开池取值才可见
