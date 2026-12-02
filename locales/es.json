@@ -1,4 +1,7 @@
 {
+  "ui.a10100000010": "Toolkit no pudo validar el cliente de Typeless. Las cuotas, los planes, la personalización y los diccionarios de cuenta no están disponibles. Puedes cambiar manualmente a una cuenta con una instantánea local.",
+  "ui.a10100000011": "Sincronización de diccionarios en pausa",
+  "ui.a10100000012": "Datos de personalización no disponibles",
   "ui.25244a23331d": "No se pudo guardar la configuración de idioma",
   "ui.e1329f526733": "Cambiar el idioma recargará la página. Guarda antes los cambios sin guardar. ¿Continuar?",
   "ui.5c44f360cc45": "Se ha actualizado el estado de la cuenta actual",
@@ -488,6 +491,7 @@
   "ui.2e29631bbd0b": "El cambio automático de cuenta está activado; el proceso reiniciará Typeless.",
   "ui.fb091f0a05dd": " · Última consulta correcta: ",
   "ui.36957d433b94": "Error en la operación del host de escritorio",
+  "message.typeless_client_unavailable": "Toolkit no pudo validar el cliente de Typeless. Los datos en tiempo real no están disponibles temporalmente.",
   "message.e651497732bf": "Esperando la primera comprobación automática",
   "message.3853a6f120e3": "[dict-sync] Error de sincronización automática:",
   "message.4b3bd8888170": "Comprobando y alineando el diccionario",

@@ -134,3 +134,32 @@ test('主词库保存按大小写和首尾空格合并，读取不改写原文�
   assert.deepEqual(result.merged, ['ALPHA', 'Beta']);
   assert.deepEqual(result.removed, []);
 });
+
+test('client incompatibility hides old alignment, retains local counts and resumes on the next check', async t => {
+  let issue = null;
+  let masterCount = 1;
+  let calls = 0;
+  const controller = createDictionarySyncController(async () => {
+    calls++;
+    return { master_count: masterCount, account_count: 1, aligned_count: 1, failed_count: 0, all_aligned: true };
+  }, { getClientIssue: () => issue, localMasterCount: () => masterCount });
+  t.after(() => controller.stop());
+
+  const first = await controller.run('manual');
+  assert.equal(first.status.state, 'aligned');
+  issue = 'Client unavailable';
+  masterCount = 2;
+  assert.equal(controller.status().state, 'unavailable');
+  assert.deepEqual(controller.status().summary, { master_count: 2 });
+  const blocked = await controller.run('periodic');
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.status.last_success_at, first.status.last_success_at);
+  assert.equal(calls, 1);
+
+  issue = null;
+  const restored = await controller.run('manual');
+  assert.equal(restored.status.state, 'aligned');
+  assert.equal(restored.status.summary.aligned_count, 1);
+  assert.equal(restored.status.summary.master_count, 2);
+  assert.equal(calls, 2);
+});

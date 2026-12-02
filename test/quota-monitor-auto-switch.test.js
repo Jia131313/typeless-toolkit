@@ -275,3 +275,32 @@ test('静默模式下,扫描期间同样不发提醒', async () => {
   const state = await h.monitor.run();
   assert.equal(state.alert_id, null);
 });
+
+test('客户端校验在倒计时中失效时不继续查询或切号，恢复后重新读取备用号额度', async () => {
+  let issue = null;
+  const h = harness({ getClientIssue: () => issue });
+  assert.equal((await h.monitor.run()).state, 'auto_countdown');
+
+  issue = 'Client unavailable';
+  const callsBefore = h.calls.length;
+  assert.equal(h.monitor.status().candidate, null);
+  assert.equal(h.monitor.status().alert_id, null);
+  countdown(h).fn();
+  await tick();
+  assert.equal(h.monitor.status().state, 'unavailable');
+  assert.equal(h.monitor.status().countdown_end, null);
+  assert.equal(h.monitor.status().config.auto_switch, true);
+  assert.deepEqual(h.switches, []);
+  await assert.rejects(h.monitor.selectBestAccount(), { code: 'TYPELESS_CLIENT_UNAVAILABLE' });
+  assert.equal((await h.monitor.run()).state, 'unavailable');
+  assert.equal(h.calls.length, callsBefore);
+
+  issue = null;
+  h.usage.b = 1950;
+  const recovered = await h.monitor.run();
+  assert.equal(recovered.candidate.user_id, 'c');
+  assert.equal(recovered.state, 'auto_countdown');
+  h.timers.findLast(timer => timer.ms === 15000).fn();
+  await tick();
+  assert.deepEqual(h.switches, ['c']);
+});

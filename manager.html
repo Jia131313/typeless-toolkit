@@ -163,7 +163,7 @@
   .sync-btn .sync-dot { width:7px; height:7px; border-radius:50%; background:var(--sub); flex:none; }
   .sync-btn[data-state="checking"] .sync-dot { background:var(--accent); }
   .sync-btn[data-state="aligned"] .sync-dot { background:var(--ok); }
-  .sync-btn[data-state="partial"] .sync-dot,.sync-btn[data-state="waiting"] .sync-dot { background:var(--warn); }
+  .sync-btn[data-state="partial"] .sync-dot,.sync-btn[data-state="waiting"] .sync-dot,.sync-btn[data-state="unavailable"] .sync-dot { background:var(--warn); }
   .sync-btn[data-state="error"] .sync-dot { background:var(--err); box-shadow:0 0 0 3px var(--err-soft); }
   .sync-overview { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:12px 0; }
   .sync-overview .statbox { padding:11px 12px; text-align:center; }
@@ -495,6 +495,8 @@
       <button class="btn" onclick="addAccount()" title="__I18N(ui.f19a275dc410)__"><svg class="ui-icon" aria-hidden="true"><use href="#ui-user-plus"/></svg>__I18N(ui.716eaad35155)__</button>
     </div>
   </div>
+
+  <p id="remoteDataNotice" class="settings-note" role="status" hidden>__I18N(ui.a10100000010)__</p>
 
   <section id="quotaNotice" class="quota-notice" hidden aria-label="__I18N(ui.731232902efb)__">
     <div class="quota-notice-copy" aria-live="polite"><strong id="quotaNoticeTitle"></strong><p id="quotaNoticeDetail"></p></div>
@@ -992,6 +994,7 @@ async function apiTimed(p,opt={},timeoutMs=30000){
   try{ return await api(p,{...opt,signal:controller.signal}); }
   finally{ clearTimeout(timer); }
 }
+let accountsRequestId = 0;
 let ACCOUNTS = [], CUR_ID = null, curDetail = null, curWords = [], captureBusy = false, currentBusy = false;
 const SELECTED = new Set();
 let renderedAccountIds = [];
@@ -1401,10 +1404,11 @@ function renderStats(){
   const n=ACCOUNTS.length;
   const valid=ACCOUNTS.filter(a=>a.live?.token_valid!==false).length;
   const {used,limit:lim,remaining,known}=summarizeQuota(ACCOUNTS);
-  let dict=0, saved=0;
-  ACCOUNTS.forEach(a=>{ const u=a.live?.usage||{}; dict+=(a.live?.dict_count||0); saved+=(u.mins_saved||0); });
+  const credentialUnknown=ACCOUNTS.filter(a=>a.live?.token_valid===null).length;
+  const saved=ACCOUNTS.map(a=>a.live?.usage?.mins_saved).filter(Number.isFinite);
+  const savedMinutes=saved.length ? nfmt(Math.round(saved.reduce((total, value)=>total+value,0))) : '—';
   const rp=pct(used,lim);
-  document.getElementById('stats').innerHTML=i18nText("ui.6102f301072b","\n    <div class=\"stat\">{p0}<div class=\"stat-content\"><div class=\"k\">账号</div><div class=\"v\">{p1}</div><div class=\"foot\">有效 {p2} · 失效 {p3}</div></div></div>\n    <div class=\"stat\">{p4}<div class=\"stat-content\"><div class=\"k\">本周额度</div><div class=\"v\">{p5} <small class=\"stat-limit\">/ {p6}</small></div><div class=\"foot\">{p7}{p8}</div></div></div>\n    <div class=\"stat\">{p9}<div class=\"stat-content\"><div class=\"k\">词库合计</div><div class=\"v\">{p10}</div><div class=\"foot\">各账号合计</div></div></div>\n    <div class=\"stat\">{p11}<div class=\"stat-content\"><div class=\"k\">累计节省</div><div class=\"v\">{p12} <small>分钟</small></div><div class=\"foot\">全部账号听写</div></div></div>",[uiIcon('user'),n,valid,n-valid,uiIcon('chart'),known?nfmt(used):'—',known?nfmt(lim):'—',known?i18nText("ui.d532901a892d","已知额度剩 ")+nfmt(remaining)+i18nText("ui.9f8ba62c5d1a"," 字"):i18nText("ui.b33315080b04","额度未知"),known<n?' · '+(n-known)+i18nText("ui.cbea1193f00e"," 个未知"):'',uiIcon('book'),nfmt(dict),uiIcon('clock'),nfmt(Math.round(saved))]);
+  document.getElementById('stats').innerHTML=i18nText("ui.6102f301072b","\n    <div class=\"stat\">{p0}<div class=\"stat-content\"><div class=\"k\">账号</div><div class=\"v\">{p1}</div><div class=\"foot\">有效 {p2} · 失效 {p3}</div></div></div>\n    <div class=\"stat\">{p4}<div class=\"stat-content\"><div class=\"k\">本周额度</div><div class=\"v\">{p5} <small class=\"stat-limit\">/ {p6}</small></div><div class=\"foot\">{p7}{p8}</div></div></div>\n    <div class=\"stat\">{p9}<div class=\"stat-content\"><div class=\"k\">词库合计</div><div class=\"v\">{p10}</div><div class=\"foot\">各账号合计</div></div></div>\n    <div class=\"stat\">{p11}<div class=\"stat-content\"><div class=\"k\">累计节省</div><div class=\"v\">{p12} <small>分钟</small></div><div class=\"foot\">全部账号听写</div></div></div>",[uiIcon('user'),n,credentialUnknown?'—':valid,credentialUnknown?'—':n-valid,uiIcon('chart'),known?nfmt(used):'—',known?nfmt(lim):'—',known?i18nText("ui.d532901a892d","已知额度剩 ")+nfmt(remaining)+i18nText("ui.9f8ba62c5d1a"," 字"):i18nText("ui.b33315080b04","额度未知"),known<n?' · '+(n-known)+i18nText("ui.cbea1193f00e"," 个未知"):'',uiIcon('book'),'—',uiIcon('clock'),savedMinutes]);
   document.getElementById('settingsAccountCount').textContent=n+i18nText("ui.6ee50f2dfa57"," 个");
   updateDictionaryStat();
 }
@@ -1420,7 +1424,7 @@ function updateDictionaryStat(){
     dictionaryStat.replaceWith(dictionaryButton);
   }
   const count=summary.master_count==null?'—':nfmt(summary.master_count);
-  const alignment=summary.account_count==null?'—':i18nText('ui.a10100000002','{p0}/{p1} 已对齐',[summary.aligned_count||0,summary.account_count]);
+  const alignment=DICT_SYNC_STATUS?.state==='unavailable'?i18nText('ui.a10100000011','词库同步暂停'):summary.account_count==null?'—':i18nText('ui.a10100000002','{p0}/{p1} 已对齐',[summary.aligned_count||0,summary.account_count]);
   dictionaryButton.innerHTML=uiIcon('book')+'<div class="stat-content"><div class="k">'+esc(i18nText('ui.a10100000001','主词库'))+'</div><div class="v">'+esc(String(count))+'</div><div class="foot">'+esc(alignment)+'</div></div>';
 }
 
@@ -1431,27 +1435,39 @@ async function launch(){ toast(i18nText("ui.9374250c94c9","启动中…")); cons
  * 这样首屏不再干等十来个官方接口往返。
  */
 async function loadAccounts(){
+  const requestId=++accountsRequestId;
   const g=document.getElementById('grid');
+  const notice=document.getElementById('remoteDataNotice');
   if(!ACCOUNTS.length) g.innerHTML='<div class="skeleton"></div>'.repeat(3);
 
-  const quick=await api('/api/accounts?quick=1');
-  if(quick.status==='OK'){
-    ACCOUNTS=quick.data||[];
+  const applyAccounts=r=>{
+    ACCOUNTS=r.data||[];
+    if(!r.quick){
+      const hidden=!r.remote_unavailable;
+      if(notice.hidden!==hidden){
+        notice.hidden=hidden;
+        refreshDictionarySyncStatus();
+      }
+    }
     render(); renderStats();
-    document.getElementById('filterbar').style.display = ACCOUNTS.length?'flex':'none';
-    // 完整状态在后台补;失败时保留已经画好的卡片
+    document.getElementById('filterbar').style.display=ACCOUNTS.length?'flex':'none';
+  };
+
+  const quick=await api('/api/accounts?quick=1');
+  if(requestId!==accountsRequestId) return;
+  if(quick.status==='OK'){
+    applyAccounts(quick);
+    // 完整状态在后台补;失败时保留已经画好的卡片。
     api('/api/accounts').then(r=>{
-      if(r.status!=='OK') return;
-      ACCOUNTS=r.data||[]; render(); renderStats();
+      if(requestId===accountsRequestId && r.status==='OK') applyAccounts(r);
     }).catch(()=>{});
     return;
   }
 
   const r=await api('/api/accounts');
+  if(requestId!==accountsRequestId) return;
   if(r.status!=='OK'){ g.innerHTML='<div class="empty">'+esc(r.msg||i18nText("ui.f6b7a41e5600","加载失败"))+'</div>'; return; }
-  ACCOUNTS=r.data||[];
-  render(); renderStats();
-  document.getElementById('filterbar').style.display = ACCOUNTS.length?'flex':'none';
+  applyAccounts(r);
 }
 function accountIsBroken(account){
   return ['expired','refresh_error'].includes(account?.live?.credential_state);
@@ -1595,13 +1611,13 @@ function render(){
       : null;
     const ini=(a.nickname||a.email||'?').trim().charAt(0).toUpperCase();
     const cloudOnly=!!a.cloud_only && !a.has_snapshot;
-    const roleBadge=accountRoleBadge(live,a.role||'');
+    const roleBadge=accountRoleBadge(live,live.saved_role||a.role||'');
     // 徽章区:原有套餐/状态徽章 + 凭据失效徽章
     const badges = `<span class="badge ${roleBadge.className}" title="${esc(roleBadge.title)}">${esc(roleBadge.label)}</span>`
       + (credentialBadge ? `<span class="badge ${credentialBadge.className}" title="${esc(credentialBadge.title)}">${esc(credentialBadge.label)}</span>` : '');
     const picked=typeof SELECTED!=='undefined' && SELECTED.has(a.user_id);
     const selectedClass=[a.user_id===CUR_ID?'active':'',picked?'selected':''].filter(Boolean).join(' ');
-    const card=i18nText("ui.71d1cc58a024","<div class=\"card {p0} {p1}\" onclick=\"openDetail('{p2}')\">\n      <div class=\"chead\">\n        <div class=\"avatar\">{p3}</div>\n        <div class=\"who\"><div class=\"account-title\"><div class=\"nick\" title=\"{p4}\">{p5}</div>{p6}</div>{p7}\n          <div class=\"account-badges\">{p26}</div>\n        </div>\n      </div>\n      <div class=\"quota\">\n        <div class=\"qtop\"><span>本周额度</span><b>{p11}</b></div>\n        <div class=\"quota-meter\"><div class=\"bar {p12}\"><i style=\"width:{p13}%\"></i></div><span class=\"quota-percent\">{p14}</span></div>\n        {p15}\n      </div>\n      <div class=\"mini\">\n        <div class=\"m\"><div class=\"k\">词库</div><div class=\"v\">{p16}</div></div>\n        <div class=\"m\"><div class=\"k\">个性化</div><div class=\"v\">{p17}</div></div>\n        <div class=\"m\"><div class=\"k\">登录有效期</div><div class=\"v {p18}\">{p19}</div></div>\n      </div>\n      <div class=\"cfoot\">\n        <span class=\"snap {p20}\" title=\"{p21}\"><span class=\"d\"></span>{p22}</span>\n        <div class=\"acts\">\n          <button class=\"btn small\" onclick=\"event.stopPropagation();openDetail('{p23}')\">{p24}详情</button>\n          {p25}\n        </div>\n      </div>\n    </div>",[selectedClass,valid?'':'invalid',a.user_id,esc(ini),esc(a.nickname||a.email||a.user_id),esc(a.nickname||a.email||a.user_id),a.user_id===CUR_ID?i18nText("ui.a24c68ed3038","<span class=\"badge current\">当前账号</span>"):'',a.nickname&&a.nickname!==a.email?`<div class="email" title="${esc(a.email||a.user_id)}">${esc(a.email||a.user_id)}</div>`:'',roleBadge.className,esc(roleBadge.title),esc(roleBadge.label),live.loading?i18nText("ui.f950213ab758","读取中…"):(ok?nfmt(used)+' / '+nfmt(lim):i18nText("ui.b33315080b04","额度未知")),pcls,p,ok?p+'%':'—',live._err?`<div class="settings-note" style="margin-top:8px;color:var(--${serviceError?'warn':'err'})">${esc(live._err)}</div>`:'',live.loading?'…':(live.dict_count??'-'),live.loading?'…':(Math.round((live.personal?.total_learning_ratio||0)*100)+'%'),daysCls,daysTxt,a.snapshot_mismatch?'':(a.has_snapshot&&a.snapshot_ok!==false?'has':''),a.snapshot_mismatch?esc(i18nText("ui.32ed63581820","串号: 内容是 ")+(a.snapshot_email||a.snapshot_user_id||'')) : '',cloudOnly?i18nText("ui.9d15bf538ac4","云端待启用"):(a.snapshot_mismatch?i18nText("ui.ac180ec8fe52","快照串号"):(a.has_snapshot?i18nText("ui.a72a5c6c4397","快照已存"):i18nText("ui.6f7ac64334cd","未存快照"))),a.user_id,uiIcon('details'),cloudOnly
+    const card=i18nText("ui.71d1cc58a024","<div class=\"card {p0} {p1}\" onclick=\"openDetail('{p2}')\">\n      <div class=\"chead\">\n        <div class=\"avatar\">{p3}</div>\n        <div class=\"who\"><div class=\"account-title\"><div class=\"nick\" title=\"{p4}\">{p5}</div>{p6}</div>{p7}\n          <div class=\"account-badges\">{p26}</div>\n        </div>\n      </div>\n      <div class=\"quota\">\n        <div class=\"qtop\"><span>本周额度</span><b>{p11}</b></div>\n        <div class=\"quota-meter\"><div class=\"bar {p12}\"><i style=\"width:{p13}%\"></i></div><span class=\"quota-percent\">{p14}</span></div>\n        {p15}\n      </div>\n      <div class=\"mini\">\n        <div class=\"m\"><div class=\"k\">词库</div><div class=\"v\">{p16}</div></div>\n        <div class=\"m\"><div class=\"k\">个性化</div><div class=\"v\">{p17}</div></div>\n        <div class=\"m\"><div class=\"k\">登录有效期</div><div class=\"v {p18}\">{p19}</div></div>\n      </div>\n      <div class=\"cfoot\">\n        <span class=\"snap {p20}\" title=\"{p21}\"><span class=\"d\"></span>{p22}</span>\n        <div class=\"acts\">\n          <button class=\"btn small\" onclick=\"event.stopPropagation();openDetail('{p23}')\">{p24}详情</button>\n          {p25}\n        </div>\n      </div>\n    </div>",[selectedClass,valid?'':'invalid',a.user_id,esc(ini),esc(a.nickname||a.email||a.user_id),esc(a.nickname||a.email||a.user_id),a.user_id===CUR_ID?i18nText("ui.a24c68ed3038","<span class=\"badge current\">当前账号</span>"):'',a.nickname&&a.nickname!==a.email?`<div class="email" title="${esc(a.email||a.user_id)}">${esc(a.email||a.user_id)}</div>`:'',roleBadge.className,esc(roleBadge.title),esc(roleBadge.label),live.loading?i18nText("ui.f950213ab758","读取中…"):(ok?nfmt(used)+' / '+nfmt(lim):i18nText("ui.b33315080b04","额度未知")),pcls,p,ok?p+'%':'—',live._err?`<div class="settings-note" style="margin-top:8px;color:var(--${serviceError?'warn':'err'})">${esc(live._err)}</div>`:'',live.loading?'…':(live.dict_count??'—'),live.loading?'…':(Number.isFinite(live.personal?.total_learning_ratio)?Math.round(live.personal.total_learning_ratio*100)+'%':'—'),daysCls,daysTxt,a.snapshot_mismatch?'':(a.has_snapshot&&a.snapshot_ok!==false?'has':''),a.snapshot_mismatch?esc(i18nText("ui.32ed63581820","串号: 内容是 ")+(a.snapshot_email||a.snapshot_user_id||'')) : '',cloudOnly?i18nText("ui.9d15bf538ac4","云端待启用"):(a.snapshot_mismatch?i18nText("ui.ac180ec8fe52","快照串号"):(a.has_snapshot?i18nText("ui.a72a5c6c4397","快照已存"):i18nText("ui.6f7ac64334cd","未存快照"))),a.user_id,uiIcon('details'),cloudOnly
             ? i18nText("ui.96d3cd7e317e","<button class=\"btn small primary\" onclick=\"event.stopPropagation();activateAccount('{p0}')\">在此设备启用</button>",[a.user_id])
             : `${credentialBroken?`<button class="btn small" onclick="event.stopPropagation();recaptureCredential('${a.user_id}')">${uiIcon('switch')}${i18nText("ui.da8bc9ddf11f","重新收录凭据")}</button>`:''}<button class="btn small switch-btn ${a.user_id===CUR_ID?'current-action':''}" onclick="event.stopPropagation();switchTo('${a.user_id}')" ${a.has_snapshot&&a.snapshot_ok!==false?'':'disabled'}>${uiIcon('switch')}${a.user_id===CUR_ID?i18nText("ui.aba0af2679a2","重新切换"):i18nText("ui.2f116b7d1c18","切换")}</button>`,badges]);
     const check=`<label class="card-check" onclick="event.stopPropagation()"><input type="checkbox" aria-label="${esc(i18nText("ui.0cc95c81a49b","选择这个账号"))}" ${picked?'checked':''} onchange="toggleAccountSelect('${a.user_id}', this.checked)"></label>`;
@@ -1638,10 +1654,15 @@ function renderDict(){
 }
 function renderUsage(a){
   const u=a.live?.usage||{}; const ok=Number.isFinite(u.week_word_usage_value)&&u.week_word_usage_value>=0&&Number.isFinite(u.week_word_usage_limit)&&u.week_word_usage_limit>0; const used=ok?u.week_word_usage_value:0,lim=ok?u.week_word_usage_limit:0;
-  document.getElementById('tab-usage').innerHTML=i18nText("ui.0034eb8bbc5f","<div class=\"statbox\">\n    <div class=\"line\"><span>本周已用</span><b>{p0}</b></div>\n    <div class=\"line\"><span>剩余额度</span><b>{p1}</b></div>\n    <div class=\"line\"><span>累计听写字数</span><b>{p2}</b></div>\n    <div class=\"line\"><span>累计录音时长</span><b>{p3} 分钟</b></div>\n    <div class=\"line\"><span>平均语速</span><b>{p4} wpm</b></div>\n    <div class=\"line\"><span>累计节省</span><b>{p5} 分钟</b></div>\n  </div>",[ok?nfmt(used)+' / '+nfmt(lim)+i18nText("ui.9f8ba62c5d1a"," 字"):i18nText("ui.b33315080b04","额度未知"),ok?nfmt(Math.max(0,lim-used))+i18nText("ui.9f8ba62c5d1a"," 字"):i18nText("ui.b33315080b04","额度未知"),nfmt(u.total_words),Math.round((u.total_audio_seconds||0)/60),u.avg_wpm||0,nfmt(u.mins_saved)]);
+  document.getElementById('tab-usage').innerHTML=i18nText("ui.0034eb8bbc5f","<div class=\"statbox\">\n    <div class=\"line\"><span>本周已用</span><b>{p0}</b></div>\n    <div class=\"line\"><span>剩余额度</span><b>{p1}</b></div>\n    <div class=\"line\"><span>累计听写字数</span><b>{p2}</b></div>\n    <div class=\"line\"><span>累计录音时长</span><b>{p3} 分钟</b></div>\n    <div class=\"line\"><span>平均语速</span><b>{p4} wpm</b></div>\n    <div class=\"line\"><span>累计节省</span><b>{p5} 分钟</b></div>\n  </div>",[ok?nfmt(used)+' / '+nfmt(lim)+i18nText("ui.9f8ba62c5d1a"," 字"):i18nText("ui.b33315080b04","额度未知"),ok?nfmt(Math.max(0,lim-used))+i18nText("ui.9f8ba62c5d1a"," 字"):i18nText("ui.b33315080b04","额度未知"),Number.isFinite(u.total_words)?nfmt(u.total_words):'—',Number.isFinite(u.total_audio_seconds)?Math.round(u.total_audio_seconds/60):'—',Number.isFinite(u.avg_wpm)?u.avg_wpm:'—',Number.isFinite(u.mins_saved)?nfmt(u.mins_saved):'—']);
 }
 function renderPersonal(a){
-  const p=a.live?.personal||{}; const ratio=p.total_learning_ratio||0;
+  const p=a.live?.personal;
+  if(!Number.isFinite(p?.total_learning_ratio)){
+    document.getElementById('tab-personal').textContent=i18nText('ui.a10100000012','个性化数据未知');
+    return;
+  }
+  const ratio=p.total_learning_ratio;
   document.getElementById('tab-personal').innerHTML=i18nText("ui.347bb950e668","<div style=\"text-align:center\">\n    <div class=\"ring\" style=\"--p:{p0}\"><span>{p1}%</span></div>\n    <div style=\"color:var(--sub);font-size:13px\">个性化学习进度</div>\n    <div style=\"font-size:13px;margin-top:8px\">{p2} · {p3} 个学习类别</div>\n  </div>",[Math.round(ratio*100),Math.round(ratio*100),p.enabled?i18nText("ui.f17ae31e9ab3","✅ 已启用"):i18nText("ui.04737a4a2b10","⭕ 未启用"),(p.category_stats||[]).length]);
 }
 async function refreshDict(){
@@ -1655,12 +1676,12 @@ async function refreshDict(){
 async function addWord(){
   const t=document.getElementById('wordInput').value.trim(); if(!t||!curDetail) return;
   const r=await api('/api/accounts/'+encodeURIComponent(curDetail.user_id)+'/word',{method:'POST',body:JSON.stringify({term:t})});
-  if(r.status==='OK'){ toast(i18nText("ui.6f908e603cbe","已添加，后台会自动对齐其他账号"),'ok'); document.getElementById('wordInput').value=''; refreshDict(); refreshDictionarySyncStatus(); } else toast(i18nText("ui.3e3c8068bb0e","失败"),'err');
+  if(r.status==='OK'){ toast(i18nText("ui.6f908e603cbe","已添加，后台会自动对齐其他账号"),'ok'); document.getElementById('wordInput').value=''; refreshDict(); refreshDictionarySyncStatus(); } else toast(r.error_code==='TYPELESS_CLIENT_UNAVAILABLE'?r.msg:i18nText("ui.3e3c8068bb0e","失败"),'err');
 }
 async function delWord(term){
   if(!curDetail) return; if(!await appConfirm(i18nText("ui.5df8a7e91ec7","删除「")+term+i18nText("ui.e4e19f6df849","」?\n\n这是明确的同步删除：它会从主词库移除，并在后台从其他已管理账号中一并删除。"))) return;
   const r=await api('/api/accounts/'+encodeURIComponent(curDetail.user_id)+'/word?term='+encodeURIComponent(term),{method:'DELETE'});
-  if(r.status==='OK'){ toast(r.msg||i18nText("ui.180b64502641","已删除，后台会同步到其他账号"),'ok'); curWords=curWords.filter(w=>w.term!==term); renderDict(); refreshDictionarySyncStatus(); } else toast(i18nText("ui.3e3c8068bb0e","失败"),'err');
+  if(r.status==='OK'){ toast(r.msg||i18nText("ui.180b64502641","已删除，后台会同步到其他账号"),'ok'); curWords=curWords.filter(w=>w.term!==term); renderDict(); refreshDictionarySyncStatus(); } else toast(r.error_code==='TYPELESS_CLIENT_UNAVAILABLE'?r.msg:i18nText("ui.3e3c8068bb0e","失败"),'err');
 }
 function exportDict(){ if(!curDetail) return; window.location.href='/api/accounts/'+encodeURIComponent(curDetail.user_id)+'/dictionary/export'; }
 function syncTime(value){
@@ -1672,7 +1693,7 @@ function syncTime(value){
 function renderDictionarySyncStatus(status){
   DICT_SYNC_STATUS=status||{};
   const state=DICT_SYNC_STATUS.state||'waiting';
-  const labels={waiting:i18nText("ui.509dd6b8582c","词库待检查"),checking:i18nText("ui.a374b4e28356","词库检查中"),aligned:i18nText("ui.e77177703785","词库已对齐"),partial:i18nText("ui.fb7741407f21","词库部分失败"),error:i18nText("ui.91fbe098842e","词库待重试")};
+  const labels={unavailable:i18nText('ui.a10100000011','词库同步暂停'),waiting:i18nText("ui.509dd6b8582c","词库待检查"),checking:i18nText("ui.a374b4e28356","词库检查中"),aligned:i18nText("ui.e77177703785","词库已对齐"),partial:i18nText("ui.fb7741407f21","词库部分失败"),error:i18nText("ui.91fbe098842e","词库待重试")};
   const btn=document.getElementById('dictionarySyncBtn');
   const label=document.getElementById('dictionarySyncLabel');
   if(btn){
@@ -1751,7 +1772,7 @@ async function runDictionarySync(showResults=true){
   toast(i18nText("ui.b191399fb725","正在检查并对齐词库…"));
   renderDictionarySyncStatus({...(DICT_SYNC_STATUS||{}),state:'checking',running:true,msg:i18nText("ui.4b3bd8888170","正在检查并对齐词库")});
   const r=await apiTimed('/api/dictionary-sync/run',{method:'POST'},300000);
-  if(showResults) showSyncResults(r.data||[], r.summary, r.msg);
+  if(showResults) showSyncResults(r.data||[], r.sync_status?.state==='unavailable'?null:r.summary, r.msg);
   if(r.sync_status) renderDictionarySyncStatus(r.sync_status);
   if(r.status==='OK') toast(r.msg||i18nText("ui.9aa5f83c1eee","全部对齐"),'ok');
   else toast(r.msg||i18nText("ui.6429b49eae67","部分账号未对齐，后台会自动重试"),'err');

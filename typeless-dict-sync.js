@@ -38,6 +38,7 @@ async function importWords(token, terms) {
 
 // ---------- 主流程 ----------
 async function main() {
+  C.requireTypelessClient();
   log('[sync] 主 CSV:', C.MASTER_CSV);
   // 1. 临时抓 token；共享逻辑负责进入并恢复普通模式。
   log('[sync] 正在抓取当前账号凭证（Typeless 会临时重启一次）…');

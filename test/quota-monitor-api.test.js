@@ -5,22 +5,34 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 
-test('quota HTTP settings persist; guarded switch rejects stale suggestions and switches only after explicit POST', async t => {
+test('quota HTTP settings and guarded switches respect client availability; local operations stay usable', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'toolkit-quota-api-'));
   const probe = net.createServer();
   await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
   const port = probe.address().port;
   await new Promise(resolve => probe.close(resolve));
   process.env.TYPELESS_DATA_DIR = root;
+  process.env.TYPELESS_EXE = path.join(root, 'fixture-executable');
+  fs.writeFileSync(process.env.TYPELESS_EXE, 'fixture');
   process.env.TYPELESS_MANAGER_PORT = String(port);
   fs.writeFileSync(path.join(root, 'accounts.json'), JSON.stringify([
     { user_id: 'a', nickname: 'Current', token: 'private-a' }, { user_id: 'b', nickname: 'Backup', token: 'private-b' },
   ]));
   const C = require('../lib/common');
   let current = 'a', kills = 0, launches = 0, requests = 0, targetUsed = 0;
+  let running = true, clientIssue = null, liveQueries = 0, dictionaryQueries = 0, resets = 0;
+  const localLiveStatus = C.liveStatus;
+  const loadClientIssue = C.typelessClientIssue;
   Object.assign(C, {
+    typelessClientIssue: () => clientIssue,
+    liveStatus: async (account, options) => {
+      if (options?.staticOnly) return localLiveStatus(account, options);
+      liveQueries++;
+      return { token_valid: true, dict_count: 0, personal: { total_learning_ratio: 0 } };
+    },
+    syncAllAccounts: async () => { dictionaryQueries++; },
     detectCurrentAccountFromFile: () => ({ found: true, user_id: current }),
-    isTypelessRunning: () => true,
+    isTypelessRunning: () => running,
     inspectSnapshot: () => ({ has_snapshot: true, snapshot_ok: true }),
     ensureAccountAccessToken: async a => a.token,
     curlApi: async (method, route, token) => {
@@ -28,7 +40,9 @@ test('quota HTTP settings persist; guarded switch rejects stale suggestions and 
       return { data: { voice_transcription: { week_word_usage_value: token === 'private-a' ? 1900 : targetUsed, week_word_usage_limit: 2000 } } };
     },
     envInfo: () => ({ service: 'typeless-toolkit' }),
-    killTypeless: () => { kills++; }, launchTypeless: async () => { launches++; },
+    clearDeviceIdentity: () => {}, resetDevice: async () => { resets++; },
+    killTypeless: () => { kills++; running = false; },
+    launchTypeless: async () => { launches++; running = true; },
     saveSnapshot: () => {}, restoreSnapshot: id => { current = id; },
     applyOnboardingCompleteToLiveFiles: () => {}, healOnboardingAfterRestore: () => ({ healed: false }), sleep: async () => {},
   });
@@ -67,4 +81,39 @@ test('quota HTTP settings persist; guarded switch rejects stale suggestions and 
   assert.equal((await call('/api/current')).body.data.user_id, 'b');
   const stale = await call('/api/accounts/b/switch', { quota_guard: { current_user_id: 'a', alert_id: fresh.alert_id } });
   assert.equal(stale.code, 409); assert.equal(kills, 1);
+
+  const healthyDashboard = (await call('/api/accounts')).body;
+  assert.equal(healthyDashboard.remote_unavailable, false);
+  assert.equal(healthyDashboard.data[0].live.dict_count, 0);
+  assert.equal(liveQueries, 2);
+
+  clientIssue = loadClientIssue();
+  assert.ok(clientIssue, 'synthetic installation cannot be validated');
+  const unavailableDashboard = (await call('/api/accounts')).body;
+  assert.equal(unavailableDashboard.remote_unavailable, true);
+  assert.equal(unavailableDashboard.data.length, 2);
+  assert.ok(unavailableDashboard.data.every(account => account.has_snapshot && account.live.token_valid === null));
+  assert.ok(unavailableDashboard.data.every(account => account.live.usage === null && account.live.dict_count === null));
+  assert.ok(!JSON.stringify(unavailableDashboard).includes('private-'));
+  assert.equal(liveQueries, 2);
+
+  await call('/api/master', { terms: ['local word'] });
+  assert.deepEqual((await call('/api/master')).body.data, ['local word']);
+  assert.equal((await call('/api/accounts/a/dictionary')).code, 503);
+  assert.equal((await call('/api/accounts/a/import-master', {})).code, 503);
+  const sync = (await call('/api/dictionary-sync/run', {})).body;
+  assert.equal(sync.status, 'FAIL');
+  assert.equal(sync.sync_status.state, 'unavailable');
+  assert.deepEqual(sync.summary, { master_count: 1 });
+  assert.equal(dictionaryQueries, 0);
+  assert.equal((await call('/api/reset-device-and-sign-in', {})).code, 503);
+  assert.equal(resets, 0);
+
+  assert.equal((await call('/api/accounts/a/switch', {})).code, 200, 'manual switch uses local snapshots');
+  assert.equal((await call('/api/current')).body.data.user_id, 'a');
+  assert.equal(kills, 2);
+
+  clientIssue = null;
+  assert.equal((await call('/api/accounts')).body.remote_unavailable, false);
+  assert.equal(liveQueries, 4);
 });
