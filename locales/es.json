@@ -1259,5 +1259,8 @@
   "ui.a10100000003": "Se añadirán {p0} y eliminarán {p1} términos. Las eliminaciones se sincronizarán con todas las cuentas gestionadas.\n\nSe eliminarán:\n{p2}{p3}",
   "ui.a10100000004": "{p0} términos en total",
   "ui.a10100000005": "Se combinaron {p0} términos duplicados; la sincronización continuará en segundo plano",
-  "ui.a10100000007": "Motivo desconocido"
+  "ui.a10100000007": "Motivo desconocido",
+  "ui.pro_trial_days_left": "{p0} d restantes",
+  "ui.pro_trial_hours_left": "{p0} h restantes",
+  "ui.pro_trial_expired": "Prueba vencida"
 }

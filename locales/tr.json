@@ -1259,5 +1259,8 @@
   "ui.a10100000003": "{p0} terim eklenecek, {p1} terim silinecek. Silme işlemi tüm yönetilen hesaplarla eşitlenecek.\n\nSilinecekler:\n{p2}{p3}",
   "ui.a10100000004": "toplam {p0} terim",
   "ui.a10100000005": "{p0} yinelenen terim birleştirildi; eşitleme arka planda devam edecek",
-  "ui.a10100000007": "Nedeni bilinmiyor"
+  "ui.a10100000007": "Nedeni bilinmiyor",
+  "ui.pro_trial_days_left": "{p0} gün kaldı",
+  "ui.pro_trial_hours_left": "{p0} sa kaldı",
+  "ui.pro_trial_expired": "Deneme bitti"
 }

@@ -1259,5 +1259,8 @@
   "ui.a10100000003": "{p0} Begriffe hinzufügen und {p1} löschen. Löschungen werden mit allen verwalteten Konten synchronisiert.\n\nZu löschen:\n{p2}{p3}",
   "ui.a10100000004": "insgesamt {p0} Begriffe",
   "ui.a10100000005": "{p0} doppelte Begriffe zusammengeführt; der Abgleich läuft im Hintergrund",
-  "ui.a10100000007": "Unbekannte Ursache"
+  "ui.a10100000007": "Unbekannte Ursache",
+  "ui.pro_trial_days_left": "Noch {p0} T.",
+  "ui.pro_trial_hours_left": "Noch {p0} Std.",
+  "ui.pro_trial_expired": "Test abgelaufen"
 }
