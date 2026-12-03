@@ -54,4 +54,8 @@ test('onboarding repair completes both live files and the current account snapsh
   assert.equal(result.after.local_completed, true);
   assert.equal(result.after.storage_completed, true);
   assert.equal(result.after.snapshot_completed, true);
+
+  const onboardingFile = JSON.parse(fs.readFileSync(path.join(userData, 'app-onboarding.json'), 'utf8'));
+  assert.equal(onboardingFile.onboardingIsCompleted, true);
+  assert.equal(onboardingFile.onboardingIsCompletedByUser['fixture-user'], true);
 });
