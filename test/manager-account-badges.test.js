@@ -98,4 +98,11 @@ test('Pro 试用账号展示剩余天数与临期预警徽章，正式 Pro 与�
   assert.equal(zh.proTrialBadge({ user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-01T00:00:00Z' }, { name: 'pro' }] } }, now), null);
   assert.equal(zh.proTrialBadge({ loading: true, user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-04T20:00:00Z' }] } }, now), null);
   assert.equal(zh.proTrialBadge({ token_valid: false, user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-04T20:00:00Z' }] } }, now), null);
+  const expiredCred = {
+    credential_state: 'expired',
+    token_valid: false,
+    user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-02T19:30:00Z' }] },
+  };
+  assert.equal(zh.proTrialBadge(expiredCred, now), null);
+  assert.equal(en.proTrialBadge(expiredCred, now), null);
 });
