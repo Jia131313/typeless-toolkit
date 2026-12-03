@@ -532,3 +532,35 @@ test('支持直接传入 app.asar 文件路径按偏移切片读取并还原密�
   assert.equal(keys.appVersion, '2.8.0');
   assert.equal(keys.xEnv, 'prod');
 });
+
+test('截断的 app.asar 在分配条目缓冲区前拒绝越界读取', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'toolkit-asar-truncated-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const asarPath = path.join(dir, 'app.asar');
+  const declaredSize = 512 * 1024;
+  const headerBuf = Buffer.from(JSON.stringify({
+    files: { dist: { files: { main: { files: { 'index.js': { offset: '0', size: declaredSize } } } } } },
+  }), 'utf8');
+  const pad = (16 + headerBuf.length) % 4 ? (4 - ((16 + headerBuf.length) % 4)) : 0;
+  const prefix = Buffer.alloc(16);
+  prefix.writeUInt32LE(4, 0);
+  prefix.writeUInt32LE(headerBuf.length + 8 + pad, 4);
+  prefix.writeUInt32LE(headerBuf.length + 4 + pad, 8);
+  prefix.writeUInt32LE(headerBuf.length, 12);
+  // 目录完整，但条目内容仅写入了 16 字节（模拟安装包未复制完整）
+  fs.writeFileSync(asarPath, Buffer.concat([prefix, headerBuf, Buffer.alloc(pad), Buffer.from('partial-content!')]));
+
+  const origAlloc = Buffer.alloc;
+  let maxAlloc = 0;
+  Buffer.alloc = function trackedAlloc(size, ...rest) {
+    if (typeof size === 'number' && size > maxAlloc) maxAlloc = size;
+    return origAlloc.call(this, size, ...rest);
+  };
+  try {
+    assert.throws(() => readAsarEntry(asarPath, '/dist/main/index.js'), /超出实际文件范围|不完整/);
+    assert.throws(() => extractSignatureKeys(asarPath), /超出实际文件范围|不完整/);
+  } finally {
+    Buffer.alloc = origAlloc;
+  }
+  assert.ok(maxAlloc < 64 * 1024, `不应为越界条目预分配大缓冲区，实际最大分配 ${maxAlloc} 字节`);
+});
