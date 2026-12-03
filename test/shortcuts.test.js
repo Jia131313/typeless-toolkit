@@ -9,11 +9,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-// 隔离运行时数据:把 app-settings.json 指向临时目录,避免读写真机 Typeless 配置
+// 隔离运行时数据:把 app-settings.json 与占位可执行文件指向临时目录,避免读写真机配置或误杀运行中的 Typeless
 const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'typeless-shortcuts-'));
+const fakeExe = path.join(dataRoot, 'fake-typeless-fixture');
+fs.writeFileSync(fakeExe, '', 'utf8');
 process.env.TYPELESS_DATA_DIR = dataRoot;
-process.env.TYPELESS_EXE = path.join(dataRoot, 'missing-app');
+process.env.TYPELESS_EXE = fakeExe;
 fs.writeFileSync(path.join(dataRoot, 'config.local.json'), JSON.stringify({
+  typeless_exe: fakeExe,
   userdata_dir: path.join(dataRoot, 'userdata'),
 }), 'utf8');
 
