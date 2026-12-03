@@ -10,6 +10,7 @@
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -289,4 +290,187 @@ test('Linux: withSilentLaunch 借用自启开关时清理临时生成的 autosta
   const res = JSON.parse(out.trim().split('\n').pop());
   assert.equal(res.existsAfter, false, '原本未开启自启时不应残留 autostart/typeless.desktop');
   assert.equal(res.setting, false, '结束后应恢复 launchAtSystemStartup=false');
+});
+
+test('Linux: matchLinuxTypelessPids 在包装脚本与无关应用共用 /usr/bin 时绝不误选其他进程', () => {
+  const sharedProcesses = [
+    { pid: 101, uid: 1000, argv: ['/usr/bin/typeless', '--system-startup-silent-launch'], exe: '/usr/bin/typeless' },
+    { pid: 102, uid: 1000, argv: ['/usr/bin/vim', 'README.md'], exe: '/usr/bin/vim' },
+    { pid: 103, uid: 1000, argv: ['/usr/bin/alacritty', '-e', 'zsh'], exe: '/usr/bin/alacritty' },
+    { pid: 104, uid: 1000, argv: ['/usr/bin/bash', '/usr/bin/alacritty'], exe: '/usr/bin/bash' },
+    { pid: 105, uid: 1000, argv: ['/usr/bin/node', '/home/demo/typeless-toolkit/manager.js'], exe: '/usr/bin/node' },
+    { pid: 106, uid: 1000, argv: ['/opt/Typeless/typeless', '--type=renderer'], exe: '/opt/Typeless/typeless' },
+    { pid: 107, uid: 1000, argv: ['/opt/Typeless/typeless', '/opt/Typeless/resources/app.asar.unpacked/dist/main/keyboard-helper-child-process.js'], exe: '/opt/Typeless/typeless' },
+    { pid: 108, uid: 1000, argv: ['/opt/Typeless/chrome_crashpad_handler', '--monitor-self'], exe: '/opt/Typeless/chrome_crashpad_handler' },
+    { pid: 109, uid: 1001, argv: ['/usr/bin/typeless'], exe: '/usr/bin/typeless' },
+  ];
+
+  // 场景 1: /usr/bin/typeless 是无法静态解析到真实二进制的包装脚本，且系统未探测到专属 app.asar
+  const unresolvedPids = P.matchLinuxTypelessPids('/usr/bin/typeless', sharedProcesses, {
+    realBin: '/usr/bin/typeless',
+    asarPath: '',
+    asarExists: false,
+    myUid: 1000,
+    selfPid: 9999,
+  });
+  assert.deepEqual(unresolvedPids, [101, 106, 107]);
+
+  // 场景 2: 非 typeless 命名的自定义包装脚本与无关应用同处共享目录
+  const customShared = [
+    { pid: 201, uid: 1000, argv: ['/tmp/shared-bin/my-launcher'], exe: '/tmp/shared-bin/my-launcher' },
+    { pid: 202, uid: 1000, argv: ['/tmp/shared-bin/editor'], exe: '/tmp/shared-bin/editor' },
+    { pid: 203, uid: 1000, argv: ['/tmp/shared-bin/terminal'], exe: '/tmp/shared-bin/terminal' },
+  ];
+  const customPids = P.matchLinuxTypelessPids('/tmp/shared-bin/my-launcher', customShared, {
+    realBin: '/tmp/shared-bin/my-launcher',
+    asarPath: '',
+    asarExists: false,
+    myUid: 1000,
+    selfPid: 9999,
+  });
+  assert.deepEqual(customPids, [201]);
+
+  // 场景 3: 指向专属安装目录 /opt/Typeless/typeless 时，应包含 crashpad 与子进程，但仍排除无关进程
+  const dedicatedPids = P.matchLinuxTypelessPids('/opt/Typeless/typeless', sharedProcesses, {
+    realBin: '/opt/Typeless/typeless',
+    asarPath: '/opt/Typeless/resources/app.asar',
+    asarExists: true,
+    myUid: 1000,
+    selfPid: 9999,
+  });
+  assert.deepEqual(dedicatedPids, [101, 106, 107, 108]);
+});
+
+test('Linux: 包装脚本场景下弹窗补丁重启验证失败时，事务完整回滚实际二进制与 app.asar', {
+  skip: process.platform !== 'linux',
+}, t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-linux-paywall-rollback-'));
+  const dataDir = path.join(tmp, 'data');
+  const userDir = path.join(tmp, 'userdata');
+  const cacheDir = path.join(tmp, 'cache');
+  const binDir = path.join(tmp, 'wrapper-bin');
+  const appDir = path.join(tmp, 'opt', 'Typeless');
+  const resDir = path.join(appDir, 'resources');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(userDir, { recursive: true });
+  fs.mkdirSync(cacheDir, { recursive: true });
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.mkdirSync(resDir, { recursive: true });
+
+  t.after(() => {
+    try { fs.chmodSync(binDir, 0o755); } catch (e) {}
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  // 构造带完整 per-file SHA256 integrity 的可丢弃 app.asar
+  const handlerSource = [
+    "'onImportantNotification':notice=>{if(notice['type']==='paywall')mn(notice);}",
+    "'onSessionInterrupt':(event,retry)=>{if(event['type']==='paywall')mn(event);}",
+  ].join(',');
+  const pkgBuf = Buffer.from(JSON.stringify({ name: 'Typeless', version: '2.5.0' }), 'utf8');
+  const handlerBuf = Buffer.from(handlerSource, 'utf8');
+  const handlerHash = crypto.createHash('sha256').update(handlerBuf).digest('hex');
+  const pkgHash = crypto.createHash('sha256').update(pkgBuf).digest('hex');
+  const headerObj = {
+    files: {
+      'package.json': {
+        offset: '0',
+        size: pkgBuf.length,
+        integrity: { algorithm: 'SHA256', hash: pkgHash, blockSize: 4194304, blocks: [pkgHash] },
+      },
+      dist: {
+        files: {
+          renderer: {
+            files: {
+              'main.mjs': {
+                offset: String(pkgBuf.length),
+                size: handlerBuf.length,
+                integrity: { algorithm: 'SHA256', hash: handlerHash, blockSize: 4194304, blocks: [handlerHash] },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const headerBuf = Buffer.from(JSON.stringify(headerObj), 'utf8');
+  const oldHeaderHash = crypto.createHash('sha256').update(headerBuf).digest('hex');
+  const pad = (16 + headerBuf.length) % 4 ? 4 - ((16 + headerBuf.length) % 4) : 0;
+  const prefix = Buffer.alloc(16);
+  prefix.writeUInt32LE(4, 0);
+  prefix.writeUInt32LE(headerBuf.length + 8 + pad, 4);
+  prefix.writeUInt32LE(headerBuf.length + 4 + pad, 8);
+  prefix.writeUInt32LE(headerBuf.length, 12);
+  const origAsarBytes = Buffer.concat([prefix, headerBuf, Buffer.alloc(pad), pkgBuf, handlerBuf]);
+
+  const asarFile = path.join(resDir, 'app.asar');
+  const realBin = path.join(appDir, 'typeless');
+  const wrapperExe = path.join(binDir, 'typeless-launch');
+  const origBinBytes = Buffer.from(`FAKE-ELF-HEADER-${oldHeaderHash}-FAKE-ELF-TAIL`, 'utf8');
+  const origWrapperBytes = Buffer.from(`#!/usr/bin/env bash\nexec "${realBin}" "$@"\n`, 'utf8');
+
+  fs.writeFileSync(asarFile, origAsarBytes);
+  fs.writeFileSync(realBin, origBinBytes, { mode: 0o755 });
+  fs.writeFileSync(wrapperExe, origWrapperBytes, { mode: 0o755 });
+  // 将包装脚本目录设为只读，进一步验证外层事务不会把回滚备份写到包装脚本目录
+  fs.chmodSync(binDir, 0o555);
+
+  fs.writeFileSync(path.join(dataDir, 'config.json'), JSON.stringify({
+    typeless_exe: wrapperExe,
+    userdata_dir: userDir,
+    device_cache_dir: cacheDir,
+    credential_target: 'typeless-toolkit-test-only',
+    manager_port: 17941,
+  }));
+
+  const script = `
+    const fs = require('node:fs');
+    process.env.TYPELESS_DATA_DIR = ${JSON.stringify(dataDir)};
+    const C = require(${JSON.stringify(path.join(ROOT, 'lib', 'common.js'))});
+    const origPatch = C.patchPaywall;
+    let patchedBinHex = null;
+    let patchedAsarHex = null;
+    Object.assign(C, {
+      isTypelessRunning: () => false,
+      killTypeless: () => {},
+      stopTypelessForFileWrite: async () => {},
+      launchTypeless: async () => {},
+      sleep: async () => {},
+      patchPaywall: async (...args) => {
+        const res = await origPatch(...args);
+        patchedBinHex = fs.readFileSync(${JSON.stringify(realBin)}).toString('hex');
+        patchedAsarHex = fs.readFileSync(${JSON.stringify(asarFile)}).toString('hex');
+        return res;
+      },
+    });
+    const { runPaywallPatchTransaction } = require(${JSON.stringify(path.join(ROOT, 'manager.js'))});
+    (async () => {
+      let errMsg = '';
+      try {
+        await runPaywallPatchTransaction({ reason: 'test-rollback' });
+      } catch (e) {
+        errMsg = e.message || String(e);
+      }
+      process.stdout.write(JSON.stringify({
+        errMsg,
+        patchedBinHex,
+        patchedAsarHex,
+        rollbackBinLeft: fs.existsSync(${JSON.stringify(realBin + '.toolkit-rollback')}),
+        rollbackAsarLeft: fs.existsSync(${JSON.stringify(asarFile + '.toolkit-rollback')}),
+        rollbackWrapperLeft: fs.existsSync(${JSON.stringify(wrapperExe + '.toolkit-rollback')}),
+      }));
+    })();
+  `;
+  const out = execFileSync(process.execPath, ['-e', script], { encoding: 'utf8', cwd: ROOT });
+  const res = JSON.parse(out.trim().split('\n').pop());
+
+  assert.match(res.errMsg, /Typeless 补丁后未能正常启动/);
+  assert.ok(res.patchedBinHex && res.patchedBinHex !== origBinBytes.toString('hex'), '补丁阶段应真实改写了目标二进制文件');
+  assert.ok(res.patchedAsarHex && res.patchedAsarHex !== origAsarBytes.toString('hex'), '补丁阶段应真实改写了 app.asar');
+  assert.equal(Buffer.compare(fs.readFileSync(realBin), origBinBytes), 0, '重启验证失败后，实际二进制文件必须逐字节回滚到补丁前');
+  assert.equal(Buffer.compare(fs.readFileSync(asarFile), origAsarBytes), 0, '重启验证失败后，app.asar 必须逐字节回滚到补丁前');
+  assert.equal(Buffer.compare(fs.readFileSync(wrapperExe), origWrapperBytes), 0, '包装脚本应保持原样');
+  assert.equal(res.rollbackBinLeft, false);
+  assert.equal(res.rollbackAsarLeft, false);
+  assert.equal(res.rollbackWrapperLeft, false);
 });

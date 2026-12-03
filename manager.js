@@ -28,6 +28,7 @@ const { installOfficialUpdate, officialUpdateStatus } = require('./lib/official-
 const { createToolkitUpdateController } = require('./lib/toolkit-update');
 // 隔离浏览器登录：注册向导用独立 profile 打开登录页，避开主浏览器的旧账号登录态
 const browserLogin = require('./lib/browser-login');
+const { platform: PLAT } = require('./lib/platform');
 const {
   config, ROOT, TYPELESS_EXE, USERDATA_DIR, ASAR_PATH, IS_MAC, IS_LINUX,
   readAccounts, writeAccounts, readCurrentUser,
@@ -599,10 +600,11 @@ async function runPaywallPatchTransaction({ reason = 'manual' } = {}) {
 
     // macOS 保持原有关闭方式；Windows 在 try 内等到 Typeless.exe 真正可写，失败时也能走恢复与重启。
     if (IS_MAC) { killTypeless(); await sleep(1500); }
-    // Windows 延续当前版本的文件级回滚；macOS 在 .app 外创建完整 Bundle 备份，
-    // 避免签名时把 rollback 文件纳入资源封印，也确保能恢复 _CodeSignature 与嵌套组件。
+    // Windows / Linux 延续文件级回滚（若 Linux 配置指向 shell 启动脚本，则备份与恢复实际二进制文件）；
+    // macOS 在 .app 外创建完整 Bundle 备份，避免签名时把 rollback 文件纳入资源封印，也确保能恢复 _CodeSignature 与嵌套组件。
+    const targetBin = !IS_MAC && TYPELESS_EXE ? PLAT.binaryPathFor(TYPELESS_EXE) : null;
     const rollbackAsar = IS_MAC ? null : ASAR_PATH + '.toolkit-rollback';
-    const rollbackExe = IS_MAC ? null : TYPELESS_EXE + '.toolkit-rollback';
+    const rollbackExe = targetBin ? targetBin + '.toolkit-rollback' : null;
     let appBackup = null;
     let appStaging = null;
     let hostSwapCompleted = false;
@@ -619,7 +621,7 @@ async function runPaywallPatchTransaction({ reason = 'manual' } = {}) {
         else appBackup = createTypelessAppBackup('paywall-patch');
       } else {
         fs.copyFileSync(ASAR_PATH, rollbackAsar);
-        fs.copyFileSync(TYPELESS_EXE, rollbackExe);
+        if (targetBin && rollbackExe) fs.copyFileSync(targetBin, rollbackExe);
         // 复制备份要几秒，期间若有延迟启动的 Typeless 起来，写入前再确认一次
         operationPhase = '确认 Typeless 已退出';
         await stopTypelessForFileWrite({ quietMs: 0 });
@@ -675,7 +677,7 @@ async function runPaywallPatchTransaction({ reason = 'manual' } = {}) {
           if (appBackup) restoreTypelessAppBackup(appBackup);
         } else if (!IS_MAC) {
           if (rollbackAsar && fs.existsSync(rollbackAsar)) fs.copyFileSync(rollbackAsar, ASAR_PATH);
-          if (rollbackExe && fs.existsSync(rollbackExe)) fs.copyFileSync(rollbackExe, TYPELESS_EXE);
+          if (rollbackExe && targetBin && fs.existsSync(rollbackExe)) fs.copyFileSync(rollbackExe, targetBin);
         }
       } catch (restoreError) {
         rollbackError = restoreError;
