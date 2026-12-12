@@ -123,3 +123,22 @@ Windows 与 macOS 各一套实现。macOS 路径按平台固定(不混用 Window
 > 以上路径基于 Typeless 2.0.0(Bundle ID `now.typeless.desktop`)在真实 Mac 上实测。
 > 若你的版本目录名或 Keychain 条目不同，请对照 `/api/env` 修改对应的路径配置；
 > 补丁目标和混淆标记由程序自动检测。
+
+## Linux 适配
+
+Linux 当前以源码 + 本地管理页面模式运行（`npm ci && npm start`，默认访问 `http://127.0.0.1:7788`），复用同一套账号切换、隔离浏览器注册、额度监控自动轮换、词库同步与 WebDAV 备份逻辑；平台差异封装在 `lib/platform.js` 中。
+
+- **进程 / 路径 / 凭据**（基于 Typeless Linux `2.5.0` 实测，均可在 `config.json` / `config.local.json` 覆盖）：
+
+  | 项 | Linux 默认 | config 覆盖字段 |
+  | --- | --- | --- |
+  | 可执行文件 | `/opt/Typeless/typeless`（自动探测 `/usr/lib/typeless`、`~/.local/opt/Typeless`、`/usr/bin/typeless`；支持软链接与 `exec` 包装脚本） | `typeless_exe` |
+  | 登录态目录 | `$XDG_CONFIG_HOME/Typeless`（默认 `~/.config/Typeless`） | `userdata_dir` |
+  | 设备缓存 | `$XDG_CONFIG_HOME/Typeless/Cache`（含 `device.cache`） | `device_cache_dir` |
+  | 设备 ID 凭据 | Secret Service（`libsecret` / GNOME Keyring / KDE Wallet，`service=Typeless.deviceIdentifier`, `account=Typeless.security.auth_key`，通过 `secret-tool clear` 清理） | `credential_target` |
+  | 附加启动参数/环境变量 | 空（Wayland/HiDPI 环境可按需配置如 `--ozone-platform=x11`、`--force-device-scale-factor=2`） | `launch_args` / `launch_env` |
+
+- **请求签名与版本号**：Linux 客户端版本号直接从 `app.asar` 内的 `package.json` 只读提取，请求签名自动识别 `linux_` 平台前缀。
+- **后台静默切号**：切号开启静默模式时，按官方规范借用 `launchAtSystemStartup` 并传递 `--system-startup-silent-launch`，若用户原本未开启开机自启则同步清理临时生成的 `~/.config/autostart/typeless.desktop`。
+- **去弹窗补丁权限边界**：通过 `.deb` / `.rpm` / AUR 安装在 `/opt/Typeless` 等系统只读目录时，普通用户无写入权限，工具集会自动跳过后台弹窗维护且不报错（不影响多账号切换、自动轮换与词库同步）；若安装于当前用户可写目录，则照常支持自动维护与失败回滚。
+- **工具集更新**：Linux 源码模式检查 GitHub Release 仅提示手动通过 `git pull` 或 Release 页面更新，不触发 Windows 自动替换流程。
