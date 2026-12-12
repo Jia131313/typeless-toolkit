@@ -1568,7 +1568,7 @@ function sortAccounts(list){
 // 徽章只依赖 i18nText,提到顶层便于单测覆盖「已保存套餐」等分支
 function accountRoleBadge(live,savedRole){
   const broken=['expired','refresh_error'].includes(live.credential_state);
-  if(live.loading) return {label:i18nText("ui.b21b631cd5c1","读取中"),className:'mut',title:''};
+  if(live.loading && !savedRole) return {label:i18nText("ui.b21b631cd5c1","读取中"),className:'mut',title:''};
   if(live.token_valid===false && !broken) return {label:i18nText("ui.47daa24eec17","失效"),className:'invalid',title:liveErrorText(live)};
   const roles=Array.isArray(live.user_info?.roles)?live.user_info.roles:[];
   if(!roles.length){
@@ -1592,8 +1592,7 @@ function accountRoleBadge(live,savedRole){
 }
 function proTrialBadge(live,nowMs){
   if(!live||live.loading) return null;
-  const broken=['expired','refresh_error'].includes(live.credential_state);
-  if(live.token_valid===false && !broken) return null;
+  if(live.token_valid===false || live.credential_state==='expired') return null;
   const roles=Array.isArray(live.user_info?.roles)?live.user_info.roles:[];
   if(roles.some(role=>role?.name==='pro')) return null;
   const expiry=roles.find(role=>role?.name==='pro_trial'&&role.exp_time)?.exp_time;

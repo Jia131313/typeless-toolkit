@@ -31,6 +31,13 @@ test('身份匹配的本地快照套餐先于「套餐读取失败」显示', ()
   assert.equal(zh.accountRoleBadge({ credential_state: 'api_error' }, '').label, '套餐读取失败');
 });
 
+test('首屏仅展示后端核验的已保存套餐，实时套餐随后接替', () => {
+  const zh = harness('zh-CN');
+  assert.equal(zh.accountRoleBadge({ loading: true }, '').label, '读取中');
+  assert.equal(zh.accountRoleBadge({ loading: true }, 'pro_trial').label, '已保存：Pro 试用');
+  assert.equal(zh.accountRoleBadge({ user_info: { roles: [{ name: 'free' }] } }, 'pro_trial').label, '免费版');
+});
+
 test('只有确认过期才进入批量清理候选', () => {
   const zh = harness('zh-CN');
   assert.equal(zh.accountIsBroken({ live: { credential_state: 'expired' } }), true);
@@ -98,4 +105,11 @@ test('Pro 试用账号展示剩余天数与临期预警徽章，正式 Pro 与�
   assert.equal(zh.proTrialBadge({ user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-01T00:00:00Z' }, { name: 'pro' }] } }, now), null);
   assert.equal(zh.proTrialBadge({ loading: true, user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-04T20:00:00Z' }] } }, now), null);
   assert.equal(zh.proTrialBadge({ token_valid: false, user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-04T20:00:00Z' }] } }, now), null);
+  const expiredCred = {
+    credential_state: 'expired',
+    token_valid: false,
+    user_info: { roles: [{ name: 'pro_trial', exp_time: '2026-12-02T19:30:00Z' }] },
+  };
+  assert.equal(zh.proTrialBadge(expiredCred, now), null);
+  assert.equal(en.proTrialBadge(expiredCred, now), null);
 });

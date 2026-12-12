@@ -32,12 +32,28 @@ test('onboarding repair completes both live files and the current account snapsh
     C.saveSnapshot('fixture-user');
     const complete = C.checkOnboardingStatus();
     const profile = path.join(C.PROFILES_DIR, 'fixture-user');
-    fs.writeFileSync(path.join(profile, 'app-onboarding.json'), JSON.stringify({ isCompleted: false }));
+    // 全局标记均正确，仅当前账号的标记为 false 或缺失，另一账号不应受影响。
+    const file = path.join(profile, 'app-onboarding.json');
+    const live = path.join(${JSON.stringify(userData)}, 'app-onboarding.json');
+    const flags = JSON.parse(fs.readFileSync(file));
+    flags.onboardingIsCompletedByUser = { other: true, 'fixture-user': false };
+    fs.writeFileSync(file, JSON.stringify(flags));
+    const snapshotOnly = C.checkOnboardingStatus();
+    C.restoreSnapshot('fixture-user');
+    const both = C.checkOnboardingStatus();
+    const fixed = C.healOnboardingAfterRestore('fixture-user');
+    const saved = JSON.parse(fs.readFileSync(file)).onboardingIsCompletedByUser;
+    delete flags.onboardingIsCompletedByUser['fixture-user'];
+    fs.writeFileSync(live, JSON.stringify(flags));
+    const localOnly = C.checkOnboardingStatus();
+    C.healOnboardingAfterRestore('fixture-user');
+    const restored = C.checkOnboardingStatus();
+    fs.writeFileSync(file, JSON.stringify({ isCompleted: false }));
     fs.writeFileSync(path.join(profile, 'app-storage.json'), JSON.stringify({ userData: { user_id: 'fixture-user', onboarding: {} } }));
     C.restoreSnapshot('fixture-user');
     const repaired = C.healOnboardingAfterRestore('fixture-user');
     const after = C.checkOnboardingStatus();
-    process.stdout.write(JSON.stringify({ before, complete, repaired, after }));
+    process.stdout.write(JSON.stringify({ before, complete, repaired, after, snapshotOnly, both, fixed, saved, localOnly, restored }));
   `;
   const output = execFileSync(process.execPath, ['-e', script], {
     encoding: 'utf8',
@@ -49,9 +65,21 @@ test('onboarding repair completes both live files and the current account snapsh
   assert.equal(result.before.local_completed, false);
   assert.equal(result.complete.completed, true);
   assert.equal(result.complete.snapshot_completed, true);
+  assert.equal(result.snapshotOnly.live_completed, true);
+  assert.equal(result.snapshotOnly.snapshot_completed, false);
+  assert.equal(result.both.live_completed, false);
+  assert.equal(result.fixed.healed, true);
+  assert.deepEqual(result.saved, { other: true, 'fixture-user': true });
+  assert.equal(result.localOnly.local_completed, false);
+  assert.equal(result.localOnly.snapshot_completed, true);
+  assert.equal(result.restored.completed, true);
   assert.equal(result.repaired.healed, true);
   assert.equal(result.after.completed, true);
   assert.equal(result.after.local_completed, true);
   assert.equal(result.after.storage_completed, true);
   assert.equal(result.after.snapshot_completed, true);
+
+  const onboardingFile = JSON.parse(fs.readFileSync(path.join(userData, 'app-onboarding.json'), 'utf8'));
+  assert.equal(onboardingFile.onboardingIsCompleted, true);
+  assert.equal(onboardingFile.onboardingIsCompletedByUser['fixture-user'], true);
 });

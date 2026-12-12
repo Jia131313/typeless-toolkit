@@ -16,11 +16,12 @@ test('quota HTTP settings and guarded switches respect client availability; loca
   fs.writeFileSync(process.env.TYPELESS_EXE, 'fixture');
   process.env.TYPELESS_MANAGER_PORT = String(port);
   fs.writeFileSync(path.join(root, 'accounts.json'), JSON.stringify([
-    { user_id: 'a', nickname: 'Current', token: 'private-a' }, { user_id: 'b', nickname: 'Backup', token: 'private-b' },
+    { user_id: 'a', nickname: 'Current', token: 'private-a' }, { user_id: 'b', nickname: 'Backup', role: 'free', token: 'private-b' },
   ]));
   const C = require('../lib/common');
   let current = 'a', kills = 0, launches = 0, requests = 0, targetUsed = 0;
   let running = true, clientIssue = null, liveQueries = 0, dictionaryQueries = 0, resets = 0;
+  let planInfo = { user_id: 'a', roles: [{ name: 'pro_trial' }] };
   const localLiveStatus = C.liveStatus;
   const loadClientIssue = C.typelessClientIssue;
   Object.assign(C, {
@@ -28,7 +29,8 @@ test('quota HTTP settings and guarded switches respect client availability; loca
     liveStatus: async (account, options) => {
       if (options?.staticOnly) return localLiveStatus(account, options);
       liveQueries++;
-      return { token_valid: true, dict_count: 0, personal: { total_learning_ratio: 0 } };
+      // 第二条账号错误返回了第一条账号的身份和套餐。
+      return { token_valid: true, user_info: planInfo, dict_count: 0, personal: { total_learning_ratio: 0 } };
     },
     syncAllAccounts: async () => { dictionaryQueries++; },
     detectCurrentAccountFromFile: () => ({ found: true, user_id: current }),
@@ -87,6 +89,14 @@ test('quota HTTP settings and guarded switches respect client availability; loca
   assert.equal(healthyDashboard.data[0].live.dict_count, 0);
   assert.equal(liveQueries, 2);
 
+  assert.equal(healthyDashboard.data[1].live.user_info, null);
+  const reopened = (await call('/api/accounts?quick=1')).body.data;
+  assert.equal(reopened[0].live.loading, true);
+  assert.equal(reopened[0].live.saved_role, 'pro_trial');
+  assert.equal(reopened[1].role, 'free');
+  assert.equal(reopened[1].live.saved_role, null);
+  assert.equal(liveQueries, 2);
+
   clientIssue = loadClientIssue();
   assert.ok(clientIssue, 'synthetic installation cannot be validated');
   const unavailableDashboard = (await call('/api/accounts')).body;
@@ -122,4 +132,14 @@ test('quota HTTP settings and guarded switches respect client availability; loca
   clientIssue = null;
   assert.equal((await call('/api/accounts')).body.remote_unavailable, false);
   assert.equal(liveQueries, 4);
+
+  // 即使旧记录有 role，身份缺失或角色不唯一也不生成首屏缓存。
+  for (planInfo of [{ roles: [{ name: 'pro' }] },
+    { user_id: 'b', roles: [{ name: 'pro' }, { name: 'free' }] },
+    { user_id: 'b', roles: [{ name: 'unknown' }] }]) {
+    await call('/api/accounts');
+    const backup = (await call('/api/accounts?quick=1')).body.data[1];
+    assert.equal(backup.role, 'free');
+    assert.equal(backup.live.saved_role, null);
+  }
 });
