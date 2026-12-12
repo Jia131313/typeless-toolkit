@@ -531,8 +531,25 @@ function isTrustedLocalHost(req) {
   return host === `127.0.0.1:${PORT}` || host === `localhost:${PORT}`;
 }
 
+// 旧 role 没有归属信息。仅缓存身份明确、且只返回一个已知套餐的实时结果。
+const PLAN_ROLES = new Set(['free', 'pro', 'pro_trial']);
+function verifiedPlan(userId, info) {
+  if (!userId || (info?.user_id ?? info?.id) !== userId) return null;
+  const roles = info.roles;
+  const role = Array.isArray(roles) && roles.length === 1 ? roles[0]?.name : null;
+  return PLAN_ROLES.has(role) ? role : null;
+}
+
+function savedPlan(account, snap) {
+  if (snap.snapshot_mismatch) return null;
+  const plan = account.saved_plan;
+  if (account.user_id && plan?.user_id === account.user_id && plan.role === account.role &&
+      PLAN_ROLES.has(plan.role)) return plan.role;
+  return snap.saved_role || null;
+}
+
 function accountForClient(account, live, hasSnapshotValue, snap) {
-  const { token, refresh_token, ...safe } = account || {};
+  const { token, refresh_token, saved_plan, ...safe } = account || {};
   const out = { ...safe, live, has_snapshot: hasSnapshotValue };
   if (snap) {
     out.snapshot_ok = snap.snapshot_ok;
@@ -1135,10 +1152,40 @@ const server = http.createServer(async (req, res) => {
           { length: Math.min(ACCOUNT_STATUS_CONCURRENCY, accs.length) },
           () => worker()
         ));
+        const roleUpdates = new Map();
+        for (const [i, account] of accs.entries()) {
+          const info = live[i].user_info;
+          const owner = info?.user_id ?? info?.id;
+          if (owner != null && owner !== account.user_id) {
+            live[i] = { token_valid: null, credential_state: 'api_error', user_info: null };
+            continue;
+          }
+          const role = verifiedPlan(account.user_id, info);
+          if (!role || live[i].token_valid !== true || live[i].credential_state === 'api_error') continue;
+          if (account.role === role && account.saved_plan?.user_id === account.user_id &&
+              account.saved_plan.role === role) continue;
+          account.role = role;
+          roleUpdates.set(account.user_id, role);
+        }
+        if (roleUpdates.size) {
+          try {
+            const fresh = readAccounts();
+            let dirty = false;
+            for (const item of fresh) {
+              const next = roleUpdates.get(item.user_id);
+              if (next) {
+                item.role = next;
+                item.saved_plan = { user_id: item.user_id, role: next };
+                dirty = true;
+              }
+            }
+            if (dirty) writeAccounts(fresh);
+          } catch (e) {}
+        }
       }
       const data = accs.map((a, i) => {
         const snap = inspectSnapshot(a.user_id);
-        if (remoteUnavailable) live[i].saved_role = snap.saved_role;
+        if (quick || remoteUnavailable) live[i].saved_role = savedPlan(a, snap);
         return accountForClient(a, live[i], snap.has_snapshot, snap);
       });
       return send(res, 200, { status: 'OK', data, quick, remote_unavailable: remoteUnavailable });
