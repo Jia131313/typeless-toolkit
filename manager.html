@@ -2321,7 +2321,7 @@ async function refreshOnboardingStatus(){
 function getAvailableUpdates(){
   const updates=[];
   if(TOOLKIT_UPDATE?.available) updates.push({kind:'toolkit',version:TOOLKIT_UPDATE.version});
-  if(ENV_INFO?.platform!=='windows'&&OFFICIAL_UPDATE?.supported&&OFFICIAL_UPDATE.available&&OFFICIAL_UPDATE.pending?.version){
+  if(ENV_INFO?.platform==='macos'&&OFFICIAL_UPDATE?.supported&&OFFICIAL_UPDATE.available&&OFFICIAL_UPDATE.pending?.version){
     updates.push({kind:'official',version:OFFICIAL_UPDATE.pending.version});
   }
   return updates;
@@ -2352,7 +2352,7 @@ function openAvailableUpdate(){
 function renderOfficialUpdate(){
   const btn=document.getElementById('officialUpdateBtn');
   const d=OFFICIAL_UPDATE;
-  const supported=ENV_INFO?.platform!=='windows'&&(d?.supported??ENV_INFO?.platform==='macos');
+  const supported=ENV_INFO?.platform==='macos'&&(d?.supported??true);
   const available=supported&&d?.available&&d.pending?.version;
   document.getElementById('officialUpdateCard').hidden=!supported;
   btn.style.display=supported?'':'none';
@@ -3120,7 +3120,7 @@ async function fetchEnv(){
     document.getElementById('macPermissionCard').hidden=e.platform!=='macos';
     document.getElementById('officialUpdateCard').hidden=e.platform!=='macos';
     document.getElementById('windowsPermissionNote').hidden=e.platform!=='windows';
-    const osName={windows:'Windows',macos:'macOS'}[e.platform]||e.platform;
+    const osName={windows:'Windows',macos:'macOS',linux:'Linux'}[e.platform]||e.platform;
     b.dataset.state=!e.exe_found?'missing':e.typeless_running?'running':'stopped';
     if(e.exe_found){
       b.textContent=osName+(e.typeless_running?i18nText("ui.b8c34058b1c6"," · 运行中"):'');
@@ -3129,12 +3129,12 @@ async function fetchEnv(){
       tips.push(i18nText("ui.6e959080ce9f","API 校验: ")+(signature?.ok
         ? (signature.app_version+' ✓')
         : (i18nText("ui.beff4a1cd1a6","不可用")+(signature?.error?' · '+signature.error:''))));
-      if(e.platform==='macos'){
+      if(e.platform==='macos'||e.platform==='linux'){
         tips.push(i18nText("ui.dc9c6a4c2c19","用户数据: ")+e.userdata_dir+(e.userdata_exists?' ✓':' ✗'));
         tips.push(i18nText("ui.8a725ea18cd5","设备缓存: ")+e.device_cache_dir+(e.device_cache_exists?' ✓':' ✗'));
         tips.push(i18nText("ui.0cfe312c9b29","凭据: ")+e.credential_target);
         tips.push('CDP: '+e.cdp_port);
-        tips.push(i18nText("ui.d7367f295b81","App 管理: ")+(e.app_management_regrant_required?i18nText("ui.10d399071f66","当前工具集需重新允许"):i18nText("ui.f4aeb9ef02ac","已完成当前身份的写入验证")));
+        if(e.platform==='macos') tips.push(i18nText("ui.d7367f295b81","App 管理: ")+(e.app_management_regrant_required?i18nText("ui.10d399071f66","当前工具集需重新允许"):i18nText("ui.f4aeb9ef02ac","已完成当前身份的写入验证")));
       } else {
         tips[0]=i18nText("ui.d2d0d67236ab","平台 ")+osName+' · Typeless: '+e.typeless_exe;
       }
