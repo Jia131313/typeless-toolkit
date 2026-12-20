@@ -64,7 +64,10 @@ test('Linux: readAsarPackageVersion 从 app.asar 读取客户端版本号', t =>
   assert.throws(() => P.readAsarPackageVersion(asarPath), /缺少 package.json/);
 });
 
-test('Linux: resolveLinuxBinaryPath 与 resolveLinuxAsarPath 支持软链与包装脚本', t => {
+test('Linux: resolveLinuxBinaryPath 与 resolveLinuxAsarPath 支持软链与包装脚本', {
+  // Windows 未开启开发者模式时普通用户无权创建符号链接
+  skip: process.platform === 'win32' && 'Windows 默认不允许创建符号链接',
+}, t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-linux-wrap-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const optDir = path.join(dir, 'opt', 'Typeless');
