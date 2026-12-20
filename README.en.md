@@ -24,7 +24,7 @@ A local helper for the Typeless desktop app: manage accounts, dictionary, backup
 
 ## Overview
 
-Typeless Toolkit is a desktop manager that runs on your own computer, for people who switch between multiple Typeless accounts, maintain a personal dictionary, or migrate account data between machines. It reuses one local Node.js backend and one management page: Windows uses a standalone WebView2 window with a tray icon, macOS uses Tauri 2 and the system WKWebView. Linux is not supported yet.
+Typeless Toolkit is a desktop manager that runs on your own computer, for people who switch between multiple Typeless accounts, maintain a personal dictionary, or migrate account data between machines. It reuses one local Node.js backend and one management page: Windows uses a standalone WebView2 window with a tray icon, macOS uses Tauri 2 and the system WKWebView, and Linux runs the local management page directly from source (see [Linux details](docs/platform.md#linux-适配)).
 
 | Area | What you can do |
 | --- | --- |

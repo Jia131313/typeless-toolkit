@@ -15,6 +15,11 @@ test('quota HTTP settings and guarded switches respect client availability; loca
   process.env.TYPELESS_EXE = path.join(root, 'fixture-executable');
   fs.writeFileSync(process.env.TYPELESS_EXE, 'fixture');
   process.env.TYPELESS_MANAGER_PORT = String(port);
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({
+    userdata_dir: path.join(root, 'userdata'),
+    device_cache_dir: path.join(root, 'cache'),
+    credential_target: 'typeless-toolkit-test-only',
+  }));
   fs.writeFileSync(path.join(root, 'accounts.json'), JSON.stringify([
     { user_id: 'a', nickname: 'Current', token: 'private-a' }, { user_id: 'b', nickname: 'Backup', token: 'private-b' },
   ]));
@@ -40,7 +45,7 @@ test('quota HTTP settings and guarded switches respect client availability; loca
       return { data: { voice_transcription: { week_word_usage_value: token === 'private-a' ? 1900 : targetUsed, week_word_usage_limit: 2000 } } };
     },
     envInfo: () => ({ service: 'typeless-toolkit' }),
-    clearDeviceIdentity: () => {}, resetDevice: async () => { resets++; },
+    clearDeviceIdentity: () => {}, clearLoginResidue: () => {}, resetDevice: async () => { resets++; },
     killTypeless: () => { kills++; running = false; },
     launchTypeless: async () => { launches++; running = true; },
     saveSnapshot: () => {}, restoreSnapshot: id => { current = id; },
