@@ -65,13 +65,23 @@ test('onboarding repair completes both live files and the current account snapsh
   assert.equal(result.before.local_completed, false);
   assert.equal(result.complete.completed, true);
   assert.equal(result.complete.snapshot_completed, true);
-  assert.equal(result.snapshotOnly.live_completed, true);
-  assert.equal(result.snapshotOnly.snapshot_completed, false);
-  assert.equal(result.both.live_completed, false);
-  assert.equal(result.fixed.healed, true);
-  assert.deepEqual(result.saved, { other: true, 'fixture-user': true });
-  assert.equal(result.localOnly.local_completed, false);
-  assert.equal(result.localOnly.snapshot_completed, true);
+  const perUser = process.platform === 'linux';
+  if (perUser) {
+    // Linux 客户端按账号记录教程状态：只缺当前账号的标记也要修复，且保留其他账号的标记
+    assert.equal(result.snapshotOnly.live_completed, true);
+    assert.equal(result.snapshotOnly.snapshot_completed, false);
+    assert.equal(result.both.live_completed, false);
+    assert.equal(result.fixed.healed, true);
+    assert.deepEqual(result.saved, { other: true, 'fixture-user': true });
+    assert.equal(result.localOnly.local_completed, false);
+    assert.equal(result.localOnly.snapshot_completed, true);
+  } else {
+    // Windows / macOS 客户端不读按账号的标记，有无都不影响判断，避免误报需要修复
+    assert.equal(result.snapshotOnly.snapshot_completed, true);
+    assert.equal(result.both.completed, true);
+    assert.equal(result.fixed.healed, false);
+    assert.equal(result.localOnly.local_completed, true);
+  }
   assert.equal(result.restored.completed, true);
   assert.equal(result.repaired.healed, true);
   assert.equal(result.after.completed, true);
@@ -80,6 +90,12 @@ test('onboarding repair completes both live files and the current account snapsh
   assert.equal(result.after.snapshot_completed, true);
 
   const onboardingFile = JSON.parse(fs.readFileSync(path.join(userData, 'app-onboarding.json'), 'utf8'));
-  assert.equal(onboardingFile.onboardingIsCompleted, true);
-  assert.equal(onboardingFile.onboardingIsCompletedByUser['fixture-user'], true);
+  if (perUser) {
+    assert.equal(onboardingFile.onboardingIsCompleted, true);
+    assert.equal(onboardingFile.onboardingIsCompletedByUser['fixture-user'], true);
+  } else {
+    // 不往客户端文件里写它用不到的字段
+    assert.equal(onboardingFile.onboardingIsCompleted, undefined);
+    assert.equal(onboardingFile.onboardingIsCompletedByUser, undefined);
+  }
 });
