@@ -31,7 +31,7 @@ macOS Release 将 Apple Silicon（arm64）与 Intel（x64）分开，每种架�
 - **已安装 Typeless 桌面端**
 - **无需管理员权限**：Typeless 位于用户目录，普通权限即可运行；macOS 修改应用后需 ad-hoc 重签名
 
-源码运行仍需要 Node.js 22.12+。Windows 发布包适用于 x64；源码同时保留 macOS 支持，Linux 未适配。
+源码运行仍需要 Node.js 22.12+。Windows 发布包适用于 x64；源码同时支持 macOS 与 Linux（Linux 路径、凭据清理及静默启动细节见 [Linux 适配](platform.md#linux-适配)）。
 
 ## 快速开始
 

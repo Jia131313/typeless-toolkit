@@ -432,7 +432,7 @@ test('本机真实 app.asar 可还原出可用密钥', t => {
   assert.match(keys.aesPassphrase, /^[0-9a-f]{32,128}$/);
   assert.match(keys.hmacSecret, /^[0-9a-f]{32,128}$/);
   assert.equal(keys.xEnv, 'prod');
-  assert.match(keys.platformPrefix, /^(win_|mac_)$/);
+  assert.match(keys.platformPrefix, /^(win_|mac_|linux_)$/);
   assert.match(keys.appVersion, /^\d+\.\d+/);
 });
 
