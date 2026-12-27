@@ -54,6 +54,9 @@ const {
 
 const PORT = config.manager_port;
 const uiPreferences = I18N.createPreferences(ROOT);
+function isMacArm64DockSupported(env = envInfo()) {
+  return env.platform === 'macos' && env.toolkit_arch === 'arm64' && env.desktop_host === 'tauri';
+}
 const ACCOUNT_STATUS_CONCURRENCY = 3;
 const TYPELESS_APP = TYPELESS_EXE ? String(TYPELESS_EXE).split('/Contents/')[0] : '';
 const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
@@ -1050,6 +1053,32 @@ const server = http.createServer(async (req, res) => {
       const language = uiPreferences.write(body.language);
       return send(res, 200, {status:'OK', data:{language}});
     }
+    if (m === 'GET' && p === '/api/preferences/dock-icon') {
+      return send(res, 200, {
+        status: 'OK',
+        data: { supported: isMacArm64DockSupported(), visible: uiPreferences.readDockIcon() },
+      });
+    }
+    if (m === 'POST' && p === '/api/preferences/dock-icon') {
+      const body = await readBody(req);
+      if (!isMacArm64DockSupported() || !tauriHost.available) {
+        return send(res, 409, { status: 'FAIL', msg: '仅 macOS Apple Silicon (arm64) 桌面端支持 Dock 栏图标常驻设置' });
+      }
+      if (typeof body.visible !== 'boolean') {
+        return send(res, 400, { status: 'FAIL', msg: 'Dock 栏图标设置参数无效' });
+      }
+      try {
+        await tauriHost.request('set_dock_icon_visible', { visible: body.visible });
+      } catch (error) {
+        return send(res, 409, { status: 'FAIL', msg: error.message });
+      }
+      const visible = uiPreferences.writeDockIcon(body.visible);
+      return send(res, 200, {
+        status: 'OK',
+        data: { visible },
+        msg: visible ? '已开启 Dock 栏图标常驻' : '已关闭 Dock 栏图标常驻',
+      });
+    }
 
     // 前端首页
     if (m === 'GET' && (p === '/' || p === '/index.html' || p === '/manager.html')) {
@@ -1859,10 +1888,13 @@ const server = http.createServer(async (req, res) => {
     // 运行环境信息(排错用:平台、探测到的路径、凭据名)
     if (m === 'GET' && p === '/api/env') {
       const dictation = dictationAvailability();
+      const env = envInfo();
       return send(res, 200, {
         status: 'OK',
-        data: { ...envInfo(), toolkit_version: TOOLKIT_VERSION, code_root: C.CODE_DIR,
-          auto_switch_available: dictation.available, auto_switch_error: dictation.error },
+        data: { ...env, toolkit_version: TOOLKIT_VERSION, code_root: C.CODE_DIR,
+          auto_switch_available: dictation.available, auto_switch_error: dictation.error,
+          mac_dock_icon_supported: isMacArm64DockSupported(env),
+          mac_dock_icon_visible: uiPreferences.readDockIcon() },
       });
     }
     if (p.startsWith('/api/windows-migration/')) {
@@ -2074,7 +2106,7 @@ if (require.main === module) {
 module.exports = {
   quotaMonitor,
   server, startServer, PORT,
-  isTrustedLocalOrigin, isTrustedLocalHost,
+  isTrustedLocalOrigin, isTrustedLocalHost, isMacArm64DockSupported,
   accountForClient, accountDeleteId, removeManagedAccounts, shouldReconnectCurrent,
   createDictionarySyncController, createPaywallMaintenanceController,
   mergeAccountSyncConfig, readAccountSyncConfig,

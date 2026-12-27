@@ -59,6 +59,51 @@ pub fn set_theme(app: &AppHandle, params: &Value) -> Result<Value, HostError> {
     Ok(json!({ "theme": params["theme"] }))
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn read_dock_icon_preference(data_dir: &Path) -> bool {
+    let path = data_dir.join("ui-preferences.json");
+    fs::read_to_string(&path)
+        .ok()
+        .and_then(|contents| serde_json::from_str::<Value>(&contents).ok())
+        .and_then(|state| state.get("mac_dock_icon").and_then(Value::as_bool))
+        .unwrap_or(true)
+}
+
+pub fn set_dock_icon_visible(app: &AppHandle, params: &Value) -> Result<Value, HostError> {
+    let visible = params
+        .get("visible")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| HostError::new("INVALID_ARGUMENT", "visible 必须是布尔值", None))?;
+    apply_dock_icon_policy(app, visible)?;
+    Ok(json!({ "visible": visible }))
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn apply_dock_icon_policy(app: &AppHandle, visible: bool) -> Result<(), HostError> {
+    let policy = if visible {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    };
+    app.set_activation_policy(policy)
+        .map_err(|error| HostError::new("DOCK_POLICY_ERROR", error.to_string(), None))?;
+    if let Some(window) = app.get_webview_window("main") {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.set_focus();
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+fn apply_dock_icon_policy(_app: &AppHandle, _visible: bool) -> Result<(), HostError> {
+    Err(HostError::new(
+        "UNSUPPORTED_PLATFORM",
+        "仅 macOS Apple Silicon (arm64) 桌面端支持 Dock 栏图标常驻设置",
+        None,
+    ))
+}
+
 pub fn open_privacy_settings(params: &Value) -> Result<Value, HostError> {
     let pane = match params.get("section").and_then(Value::as_str) {
         Some("app-management") => "Privacy_AppBundles",

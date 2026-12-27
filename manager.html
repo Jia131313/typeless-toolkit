@@ -615,6 +615,10 @@
         <button data-theme-preference="system" aria-pressed="true" onclick="setThemePreference('system')">__I18N(ui.f4bbd91f79ba)__</button>
       </div>
     </section>
+    <section class="settings-card settings-row" id="macDockIconCard" hidden>
+      <div><h3 id="macDockIconTitle">__I18N(ui.mac_dock_icon_title)__</h3><p>__I18N(ui.mac_dock_icon_desc)__</p></div>
+      <label class="quota-switch"><input type="checkbox" role="switch" id="macDockIconToggle" aria-labelledby="macDockIconTitle" checked disabled onchange="changeMacDockIcon(this.checked)"><span class="quota-switch-track" aria-hidden="true"></span></label>
+    </section>
     <section class="settings-card settings-row">
       <div><h3><svg class="ui-icon" aria-hidden="true"><use href="#ui-keyboard"/></svg>__I18N(ui.03c0fc33fdaf)__</h3><p>__I18N(ui.0d491e563557)__</p></div>
       <button class="btn" onclick="openShortcuts()">__I18N(ui.4ea682587b36)__</button>
@@ -3112,6 +3116,7 @@ async function fetchEnv(){
     renderNodeRuntime(e);
     loadWindowsMigration();
     if(e.desktop_host==='tauri') applyTheme(document.documentElement.getAttribute('data-theme')||'light');
+    syncMacDockIconSetting(e);
     const updateBtn=document.getElementById('officialUpdateBtn');
     const permissionBtn=document.getElementById('macPermissionBtn');
     if(updateBtn) updateBtn.style.display=e.platform==='macos'?'':'none';
@@ -3222,6 +3227,38 @@ window.addEventListener('focus',async()=>{
   try{ await retryMacAppManagement(); }
   finally{ PAYWALL_FOCUS_RETRY_BUSY=false; }
 });
+function isMacArm64DockSupported(env){
+  if(typeof env?.mac_dock_icon_supported==='boolean') return env.mac_dock_icon_supported;
+  return env?.platform==='macos'&&env?.toolkit_arch==='arm64'&&env?.desktop_host==='tauri';
+}
+function syncMacDockIconSetting(env){
+  const card=document.getElementById('macDockIconCard');
+  const toggle=document.getElementById('macDockIconToggle');
+  const supported=isMacArm64DockSupported(env);
+  if(card) card.hidden=!supported;
+  if(toggle){
+    toggle.checked=env?.mac_dock_icon_visible!==false;
+    toggle.disabled=!supported;
+  }
+}
+async function changeMacDockIcon(visible){
+  const toggle=document.getElementById('macDockIconToggle');
+  const next=!!visible;
+  toggle.disabled=true;
+  try{
+    const result=await api('/api/preferences/dock-icon',{method:'POST',body:JSON.stringify({visible:next})});
+    if(result.status!=='OK') throw Error(result.msg||i18nText("ui.mac_dock_icon_save_failed","Dock 栏图标设置保存失败"));
+    const applied=result.data?.visible!==false;
+    toggle.checked=applied;
+    if(ENV_INFO) ENV_INFO.mac_dock_icon_visible=applied;
+    toast(result.msg||(applied?i18nText("message.mac_dock_icon_enabled","已开启 Dock 栏图标常驻"):i18nText("message.mac_dock_icon_disabled","已关闭 Dock 栏图标常驻")),'ok');
+  }catch(error){
+    toggle.checked=!next;
+    toast(error.message,'err');
+  }finally{
+    toggle.disabled=!isMacArm64DockSupported(ENV_INFO);
+  }
+}
 async function changeInterfaceLanguage(language){
   const select=document.getElementById('interfaceLanguage');
   const accepted=await appConfirm(i18nText("ui.e1329f526733","切换语言会重新加载页面。请先保存未保存的设置。继续吗？"));

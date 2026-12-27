@@ -1262,5 +1262,12 @@
   "ui.a10100000007": "Unbekannte Ursache",
   "ui.pro_trial_days_left": "Noch {p0} T.",
   "ui.pro_trial_hours_left": "Noch {p0} Std.",
-  "ui.pro_trial_expired": "Test abgelaufen"
+  "ui.pro_trial_expired": "Test abgelaufen",
+  "ui.mac_dock_icon_title": "Dock-Symbol dauerhaft anzeigen",
+  "ui.mac_dock_icon_desc": "Wenn aktiviert, wird das App-Symbol im macOS-Dock und in Command+Tab angezeigt. Wenn deaktiviert, wird das Symbol sofort ausgeblendet, während die App im Hintergrund weiterläuft; die Einstellung bleibt beim Neustart erhalten.",
+  "ui.mac_dock_icon_save_failed": "Dock-Symbol-Einstellung konnte nicht gespeichert werden",
+  "message.mac_dock_icon_enabled": "Dock-Symbol aktiviert",
+  "message.mac_dock_icon_disabled": "Dock-Symbol ausgeblendet",
+  "message.mac_dock_icon_unsupported": "Die Dock-Symbol-Einstellung wird nur in der macOS Apple Silicon (arm64) Desktop-App unterstützt",
+  "message.mac_dock_icon_invalid": "Ungültiger Parameter für die Dock-Symbol-Einstellung"
 }

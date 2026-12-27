@@ -1262,5 +1262,12 @@
   "ui.a10100000007": "Unknown reason",
   "ui.pro_trial_days_left": "{p0}d left",
   "ui.pro_trial_hours_left": "{p0}h left",
-  "ui.pro_trial_expired": "Trial ended"
+  "ui.pro_trial_expired": "Trial ended",
+  "ui.mac_dock_icon_title": "Keep Dock icon visible",
+  "ui.mac_dock_icon_desc": "When enabled, show the app icon in the macOS Dock and Command+Tab. When disabled, hide the icon immediately while keeping the app running in the background; this preference persists across restarts.",
+  "ui.mac_dock_icon_save_failed": "Failed to save Dock icon setting",
+  "message.mac_dock_icon_enabled": "Dock icon enabled",
+  "message.mac_dock_icon_disabled": "Dock icon hidden",
+  "message.mac_dock_icon_unsupported": "Dock icon visibility is only supported on the macOS Apple Silicon (arm64) desktop app",
+  "message.mac_dock_icon_invalid": "Invalid Dock icon setting"
 }

@@ -1262,5 +1262,12 @@
   "ui.a10100000007": "原因不明",
   "ui.pro_trial_days_left": "残り {p0} 日",
   "ui.pro_trial_hours_left": "残り {p0} 時間",
-  "ui.pro_trial_expired": "試用期限終了"
+  "ui.pro_trial_expired": "試用期限終了",
+  "ui.mac_dock_icon_title": "Dock アイコンを常駐表示",
+  "ui.mac_dock_icon_desc": "オンにすると macOS の Dock と Command+Tab にアプリアイコンを表示します。オフにするとアイコンを即座に非表示にしてバックグラウンドで動作を続け、次回起動時も設定を保持します。",
+  "ui.mac_dock_icon_save_failed": "Dock アイコン設定の保存に失敗しました",
+  "message.mac_dock_icon_enabled": "Dock アイコンの常駐表示を有効にしました",
+  "message.mac_dock_icon_disabled": "Dock アイコンを非表示にしました",
+  "message.mac_dock_icon_unsupported": "Dock アイコン常駐設定は macOS Apple Silicon (arm64) デスクトップ版のみ対応しています",
+  "message.mac_dock_icon_invalid": "Dock アイコン設定のパラメータが無効です"
 }

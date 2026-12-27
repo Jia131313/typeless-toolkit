@@ -1262,5 +1262,12 @@
   "ui.a10100000007": "原因未知",
   "ui.pro_trial_days_left": "剩余 {p0} 天",
   "ui.pro_trial_hours_left": "剩余 {p0} 小时",
-  "ui.pro_trial_expired": "试用已到期"
+  "ui.pro_trial_expired": "试用已到期",
+  "ui.mac_dock_icon_title": "开启 Dock 栏图标常驻",
+  "ui.mac_dock_icon_desc": "开启后在 macOS Dock 栏和 Command+Tab 中显示应用图标；关闭后立即隐藏图标，应用仍在后台运行，下次启动保持当前设置。",
+  "ui.mac_dock_icon_save_failed": "Dock 栏图标设置保存失败",
+  "message.mac_dock_icon_enabled": "已开启 Dock 栏图标常驻",
+  "message.mac_dock_icon_disabled": "已关闭 Dock 栏图标常驻",
+  "message.mac_dock_icon_unsupported": "仅 macOS Apple Silicon (arm64) 桌面端支持 Dock 栏图标常驻设置",
+  "message.mac_dock_icon_invalid": "Dock 栏图标设置参数无效"
 }

@@ -1262,5 +1262,12 @@
   "ui.a10100000007": "Raison inconnue",
   "ui.pro_trial_days_left": "{p0} j restants",
   "ui.pro_trial_hours_left": "{p0} h restantes",
-  "ui.pro_trial_expired": "Essai terminé"
+  "ui.pro_trial_expired": "Essai terminé",
+  "ui.mac_dock_icon_title": "Garder l'icône dans le Dock",
+  "ui.mac_dock_icon_desc": "Activé, affiche l'icône de l'application dans le Dock macOS et Command+Tab. Désactivé, masque l'icône immédiatement tout en laissant l'application fonctionner en arrière-plan ; ce réglage est conservé au redémarrage.",
+  "ui.mac_dock_icon_save_failed": "Échec de l'enregistrement du réglage de l'icône du Dock",
+  "message.mac_dock_icon_enabled": "Icône du Dock activée",
+  "message.mac_dock_icon_disabled": "Icône du Dock masquée",
+  "message.mac_dock_icon_unsupported": "Le réglage de l'icône du Dock est uniquement pris en charge sur l'application de bureau macOS Apple Silicon (arm64)",
+  "message.mac_dock_icon_invalid": "Paramètre de réglage de l'icône du Dock invalide"
 }
