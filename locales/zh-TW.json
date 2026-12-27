@@ -1262,5 +1262,12 @@
   "ui.a10100000007": "原因不明",
   "ui.pro_trial_days_left": "剩餘 {p0} 天",
   "ui.pro_trial_hours_left": "剩餘 {p0} 小時",
-  "ui.pro_trial_expired": "試用已到期"
+  "ui.pro_trial_expired": "試用已到期",
+  "ui.mac_dock_icon_title": "開啟 Dock 列圖示常駐",
+  "ui.mac_dock_icon_desc": "開啟後會在 macOS Dock 與 Command+Tab 顯示應用程式圖示；關閉後立即隱藏圖示，應用程式仍在背景執行，下次啟動會保留目前設定。",
+  "ui.mac_dock_icon_save_failed": "Dock 列圖示設定儲存失敗",
+  "message.mac_dock_icon_enabled": "已開啟 Dock 列圖示常駐",
+  "message.mac_dock_icon_disabled": "已關閉 Dock 列圖示常駐",
+  "message.mac_dock_icon_unsupported": "僅 macOS Apple Silicon (arm64) 桌面端支援 Dock 列圖示常駐設定",
+  "message.mac_dock_icon_invalid": "Dock 列圖示設定參數無效"
 }

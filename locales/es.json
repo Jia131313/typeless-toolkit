@@ -1262,5 +1262,12 @@
   "ui.a10100000007": "Motivo desconocido",
   "ui.pro_trial_days_left": "{p0} d restantes",
   "ui.pro_trial_hours_left": "{p0} h restantes",
-  "ui.pro_trial_expired": "Prueba vencida"
+  "ui.pro_trial_expired": "Prueba vencida",
+  "ui.mac_dock_icon_title": "Mantener visible el icono en el Dock",
+  "ui.mac_dock_icon_desc": "Si está activado, muestra el icono de la app en el Dock de macOS y en Command+Tab. Si está desactivado, oculta el icono de inmediato mientras la app sigue ejecutándose en segundo plano y conserva el ajuste al reiniciar.",
+  "ui.mac_dock_icon_save_failed": "No se pudo guardar el ajuste del icono del Dock",
+  "message.mac_dock_icon_enabled": "Icono del Dock activado",
+  "message.mac_dock_icon_disabled": "Icono del Dock ocultado",
+  "message.mac_dock_icon_unsupported": "El ajuste del icono del Dock solo es compatible con la app de escritorio para macOS Apple Silicon (arm64)",
+  "message.mac_dock_icon_invalid": "Parámetro de ajuste del icono del Dock no válido"
 }

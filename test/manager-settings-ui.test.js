@@ -550,3 +550,66 @@ test('theme preference stores explicit themes and resolves system mode before ap
   assert.equal(stored.has('tl_theme'), false);
   assert.equal(calls.at(-1), 'dark');
 });
+
+test('shows macOS arm64 Dock icon switch only on macOS arm64 Tauri and reverts on save failure', async () => {
+  assertUniqueId('macDockIconCard');
+  assertUniqueId('macDockIconTitle');
+  assertUniqueId('macDockIconToggle');
+  assert.match(html, /id="macDockIconToggle"[^>]*role="switch"|role="switch"[^>]*id="macDockIconToggle"/);
+
+  const elements = {
+    macDockIconCard: makeElement({ hidden: true }),
+    macDockIconToggle: makeElement({ checked: true, disabled: true }),
+  };
+  const requests = [];
+  const toasts = [];
+  let apiResponder = async (url, options) => {
+    requests.push({ url, options });
+    return { status: 'OK', data: { visible: JSON.parse(options.body).visible }, msg: '已关闭 Dock 栏图标常驻' };
+  };
+  const context = vm.createContext(localizedContext({
+    document: { getElementById(id) { return elements[id] || null; } },
+    ENV_INFO: null,
+    api: (...args) => apiResponder(...args),
+    toast(msg, kind) { toasts.push({ msg, kind }); },
+  }));
+  vm.runInContext([
+    extractFunction('isMacArm64DockSupported'),
+    extractFunction('syncMacDockIconSetting'),
+    extractFunction('changeMacDockIcon'),
+  ].join('\n'), context);
+
+  for (const unsupported of [
+    { platform: 'macos', toolkit_arch: 'x64', desktop_host: 'tauri', mac_dock_icon_visible: true },
+    { platform: 'macos', toolkit_arch: 'arm64', desktop_host: null, mac_dock_icon_visible: true },
+    { platform: 'windows', toolkit_arch: 'arm64', desktop_host: 'windows', mac_dock_icon_visible: true },
+    { platform: 'linux', toolkit_arch: 'arm64', desktop_host: null, mac_dock_icon_visible: true },
+  ]) {
+    context.syncMacDockIconSetting(unsupported);
+    assert.equal(elements.macDockIconCard.hidden, true);
+    assert.equal(elements.macDockIconToggle.disabled, true);
+  }
+
+  const macArmEnv = { platform: 'macos', toolkit_arch: 'arm64', desktop_host: 'tauri', mac_dock_icon_visible: true };
+  context.ENV_INFO = macArmEnv;
+  context.syncMacDockIconSetting(macArmEnv);
+  assert.equal(elements.macDockIconCard.hidden, false);
+  assert.equal(elements.macDockIconToggle.checked, true);
+  assert.equal(elements.macDockIconToggle.disabled, false);
+
+  await context.changeMacDockIcon(false);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, '/api/preferences/dock-icon');
+  assert.equal(requests[0].options.method, 'POST');
+  assert.deepEqual(JSON.parse(requests[0].options.body), { visible: false });
+  assert.equal(elements.macDockIconToggle.checked, false);
+  assert.equal(elements.macDockIconToggle.disabled, false);
+  assert.equal(macArmEnv.mac_dock_icon_visible, false);
+  assert.equal(toasts.at(-1).kind, 'ok');
+
+  apiResponder = async () => ({ status: 'FAIL', msg: '宿主调用失败' });
+  await context.changeMacDockIcon(true);
+  assert.equal(elements.macDockIconToggle.checked, false);
+  assert.equal(elements.macDockIconToggle.disabled, false);
+  assert.equal(toasts.at(-1).kind, 'err');
+});

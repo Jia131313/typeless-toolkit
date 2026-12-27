@@ -106,9 +106,13 @@ fn dispatch(context: &BrokerContext, method: &str, params: &Value) -> Result<Val
             "node_path": context.node.path,
             "node_source": context.node.source,
             "node_version": context.node.version,
-            "capabilities": { "mac_app_swap": true }
+            "capabilities": {
+                "mac_app_swap": true,
+                "mac_dock_icon": cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            }
         })),
         "set_theme" => macos::set_theme(&context.app, params),
+        "set_dock_icon_visible" => macos::set_dock_icon_visible(&context.app, params),
         "save_account_bundle" | "save_dictionary" => {
             let (kind, title, file_type, extension) = match method {
                 "save_dictionary" => ("词库", "导出词库", "文本文档", "txt"),

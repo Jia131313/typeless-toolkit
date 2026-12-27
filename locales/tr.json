@@ -1262,5 +1262,12 @@
   "ui.a10100000007": "Nedeni bilinmiyor",
   "ui.pro_trial_days_left": "{p0} gün kaldı",
   "ui.pro_trial_hours_left": "{p0} sa kaldı",
-  "ui.pro_trial_expired": "Deneme bitti"
+  "ui.pro_trial_expired": "Deneme bitti",
+  "ui.mac_dock_icon_title": "Dock simgesini sürekli göster",
+  "ui.mac_dock_icon_desc": "Açıkken uygulama simgesi macOS Dock ve Command+Tab içinde görünür. Kapalıyken simge hemen gizlenir ve uygulama arka planda çalışmaya devam eder; tercih yeniden başlatmada korunur.",
+  "ui.mac_dock_icon_save_failed": "Dock simgesi ayarı kaydedilemedi",
+  "message.mac_dock_icon_enabled": "Dock simgesi açıldı",
+  "message.mac_dock_icon_disabled": "Dock simgesi gizlendi",
+  "message.mac_dock_icon_unsupported": "Dock simgesi ayarı yalnızca macOS Apple Silicon (arm64) masaüstü uygulamasında desteklenir",
+  "message.mac_dock_icon_invalid": "Geçersiz Dock simgesi ayar parametresi"
 }

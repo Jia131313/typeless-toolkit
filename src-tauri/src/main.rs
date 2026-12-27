@@ -59,6 +59,15 @@ fn main() {
             let handle = app.handle().clone();
             let server_dir = runtime::server_dir(&handle)?;
             let data_dir = runtime::prepare_data_dir(&handle, &server_dir)?;
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            {
+                let policy = if macos::read_dock_icon_preference(&data_dir) {
+                    tauri::ActivationPolicy::Regular
+                } else {
+                    tauri::ActivationPolicy::Accessory
+                };
+                app.set_activation_policy(policy);
+            }
             if let Err(error) = macos::reconcile_toolkit_identity(&data_dir) {
                 eprintln!("[macOS permissions] {}", error.message);
             }
